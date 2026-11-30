@@ -3,13 +3,16 @@
 namespace App\Filament\App\Resources\TattooAiConversations;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\TattooAiConversations\Pages\ListTattooAiConversations;
 use App\Filament\App\Resources\TattooAiConversations\Pages\ViewTattooAiConversation;
 use App\Filament\App\Resources\TattooRequests\TattooRequestResource;
 use App\Models\Company;
 use App\Models\Professional;
 use App\Models\TattooAiConversation;
+use App\Support\CurrentCompanyAccess;
 use App\Support\CustomerNameDetector;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -23,6 +26,14 @@ use UnitEnum;
 class TattooAiConversationResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewTattooAiConversations;
+    }
 
     protected static ?string $model = TattooAiConversation::class;
 
@@ -55,7 +66,7 @@ class TattooAiConversationResource extends Resource
         $company = Filament::getTenant();
 
         return $company instanceof Company && static::companyUsesAiAttendance($company)
-            && auth()->user()?->canAccessTenant($company);
+            && CurrentCompanyAccess::allows(CompanyPermission::ViewTattooAiConversations);
     }
 
     /**

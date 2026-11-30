@@ -4,14 +4,17 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\ClientRetentionBand;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\WhatsAppAutomationType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Resources\Clients\ClientResource;
 use App\Models\Client;
 use App\Models\Company;
 use App\Services\Clients\ClientRetentionRow;
 use App\Services\Clients\ClientRetentionService;
 use App\Services\WhatsApp\Automations\WhatsAppAutomationService;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -38,6 +41,7 @@ class LapsedClientsPage extends Page implements HasTable
 {
     use InteractsWithTable;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'clientes-sumidos';
 
@@ -54,9 +58,16 @@ class LapsedClientsPage extends Page implements HasTable
     /** @var array<int, ClientRetentionRow>|null */
     protected ?array $rowsById = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewLapsedClients;
+    }
+
     public static function canAccess(): bool
     {
-        return static::tenantHasRequiredModule() && ClientResource::canViewAny();
+        return static::tenantHasRequiredModule()
+            && (CurrentCompanyAccess::allows(CompanyPermission::ViewLapsedClients)
+                || CurrentCompanyAccess::allows(CompanyPermission::ViewClients));
     }
 
     public function mount(): void

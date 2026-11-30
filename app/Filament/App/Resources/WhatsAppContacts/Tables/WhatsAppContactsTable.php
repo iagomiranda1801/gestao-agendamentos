@@ -2,11 +2,13 @@
 
 namespace App\Filament\App\Resources\WhatsAppContacts\Tables;
 
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\CompanyWhatsAppInstance;
 use App\Models\WhatsAppContact;
 use App\Services\WhatsApp\WhatsAppContactService;
 use App\Support\CompanyTerminology;
+use App\Support\CurrentCompanyAccess;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteAction;
@@ -79,7 +81,7 @@ class WhatsAppContactsTable
                 Action::make('import')
                     ->label(fn (): string => 'Importar como '.CompanyTerminology::client(capitalized: false))
                     ->icon('heroicon-o-user-plus')
-                    ->visible(fn (WhatsAppContact $record): bool => $record->imported_as_client_at === null)
+                    ->visible(fn (WhatsAppContact $record): bool => $record->imported_as_client_at === null && CurrentCompanyAccess::allows(CompanyPermission::ImportWhatsAppContacts))
                     ->requiresConfirmation()
                     ->modalHeading(fn (): string => 'Importar contato como '.CompanyTerminology::client(capitalized: false))
                     ->modalDescription(fn (): string => 'Cria ou vincula '.CompanyTerminology::client(capitalized: false).'. Em clínica odontológica, o prontuário é gerado quando necessário. Esta ação não altera a autorização para campanhas.')

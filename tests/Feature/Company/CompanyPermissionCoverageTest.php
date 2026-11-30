@@ -8,10 +8,8 @@ use App\Filament\App\Pages\CalendarPage;
 use App\Filament\App\Pages\CarWashFlowPage;
 use App\Filament\App\Pages\Dashboard;
 use App\Filament\App\Pages\DeviceCompatibilityPage;
-use App\Filament\App\Pages\LapsedClientsPage;
 use App\Filament\App\Pages\SchedulingSettingsPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
-use App\Filament\App\Pages\WhatsAppAutomationsPage;
 use App\Filament\App\Resources\Anamneses\AnamnesisResource;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Attendances\AttendanceResource;
@@ -21,13 +19,7 @@ use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
 use App\Filament\App\Resources\Odontograms\OdontogramResource;
 use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
-use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
-use App\Filament\App\Resources\TattooRequests\TattooRequestResource;
 use App\Filament\App\Resources\TreatmentPlans\TreatmentPlanResource;
-use App\Filament\App\Resources\WhatsAppBotConversations\WhatsAppBotConversationResource;
-use App\Filament\App\Resources\WhatsAppCampaigns\WhatsAppCampaignResource;
-use App\Filament\App\Resources\WhatsAppContacts\WhatsAppContactResource;
-use App\Filament\App\Resources\WhatsAppInstances\WhatsAppInstanceResource;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Resources\Resource;
@@ -62,22 +54,14 @@ class CompanyPermissionCoverageTest extends TestCase
         OdontogramResource::class,
         ScheduleBlockResource::class,
         ServiceOrderResource::class,
-        TattooAiConversationResource::class,
-        TattooRequestResource::class,
         TreatmentPlanResource::class,
-        WhatsAppBotConversationResource::class,
-        WhatsAppCampaignResource::class,
-        WhatsAppContactResource::class,
-        WhatsAppInstanceResource::class,
         AssistanceConversationsPage::class,
         AssistanceFlowPage::class,
         CalendarPage::class,
         CarWashFlowPage::class,
         Dashboard::class,
         DeviceCompatibilityPage::class,
-        LapsedClientsPage::class,
         SchedulingSettingsPage::class,
-        WhatsAppAutomationsPage::class,
     ];
 
     public function test_every_app_panel_resource_and_page_declares_a_permission_or_is_explicitly_listed(): void

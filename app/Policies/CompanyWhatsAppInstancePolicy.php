@@ -2,7 +2,7 @@
 
 namespace App\Policies;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Models\CompanyWhatsAppInstance;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -11,31 +11,15 @@ class CompanyWhatsAppInstancePolicy
 {
     use AuthorizesCompanyRecords;
 
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function allowedRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        ];
-    }
-
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ManageWhatsAppInstances);
     }
 
     public function view(User $user, CompanyWhatsAppInstance $instance): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $instance->company)
-            && $this->userCanManageRecords($user, $instance->company, ...$this->allowedRoles());
-    }
-
-    public function create(User $user): bool
-    {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+            && $this->allowsPermission($user, CompanyPermission::ManageWhatsAppInstances, $instance->company);
     }
 
     public function update(User $user, CompanyWhatsAppInstance $instance): bool
@@ -43,8 +27,18 @@ class CompanyWhatsAppInstancePolicy
         return $this->view($user, $instance);
     }
 
+    public function create(User $user): bool
+    {
+        return $this->allowsPermission($user, CompanyPermission::ManageWhatsAppInstances);
+    }
+
     public function delete(User $user, CompanyWhatsAppInstance $instance): bool
     {
-        return $this->view($user, $instance);
+        return false;
+    }
+
+    public function deleteAny(User $user): bool
+    {
+        return false;
     }
 }

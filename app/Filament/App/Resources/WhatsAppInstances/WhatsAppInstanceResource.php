@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\WhatsAppInstances;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\WhatsAppInstances\Pages\CreateWhatsAppInstance;
 use App\Filament\App\Resources\WhatsAppInstances\Pages\EditWhatsAppInstance;
 use App\Filament\App\Resources\WhatsAppInstances\Pages\ListWhatsAppInstances;
@@ -20,6 +22,14 @@ use UnitEnum;
 class WhatsAppInstanceResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageWhatsAppInstances;
+    }
 
     protected static ?string $model = CompanyWhatsAppInstance::class;
 

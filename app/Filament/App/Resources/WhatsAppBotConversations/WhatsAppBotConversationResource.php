@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\WhatsAppBotConversations;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\WhatsAppBotConversations\Pages\ListWhatsAppBotConversations;
 use App\Filament\App\Resources\WhatsAppBotConversations\Tables\WhatsAppBotConversationsTable;
 use App\Models\WhatsAppBotConversation;
@@ -17,6 +19,14 @@ use UnitEnum;
 class WhatsAppBotConversationResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewWhatsAppConversations;
+    }
 
     protected static ?string $model = WhatsAppBotConversation::class;
 

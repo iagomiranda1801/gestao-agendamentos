@@ -3,12 +3,15 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\WhatsAppAutomationType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Policies\WhatsAppAutomationPolicy;
 use App\Services\Company\CompanyModuleService;
 use App\Services\WhatsApp\Automations\WhatsAppAutomationService;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -30,6 +33,7 @@ use UnitEnum;
 class WhatsAppAutomationsPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'automacoes-whatsapp';
 
@@ -57,15 +61,18 @@ class WhatsAppAutomationsPage extends Page
         return 'WhatsApp';
     }
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageAutomations;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new WhatsAppAutomationPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ManageAutomations);
     }
 
     public function mount(): void

@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\WhatsAppCampaigns;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
 use App\Filament\App\Resources\WhatsAppCampaigns\Pages\EditWhatsAppCampaign;
 use App\Filament\App\Resources\WhatsAppCampaigns\Pages\ListWhatsAppCampaigns;
@@ -11,6 +13,7 @@ use App\Filament\App\Resources\WhatsAppCampaigns\RelationManagers\RecipientsRela
 use App\Filament\App\Resources\WhatsAppCampaigns\Schemas\WhatsAppCampaignForm;
 use App\Filament\App\Resources\WhatsAppCampaigns\Tables\WhatsAppCampaignsTable;
 use App\Models\WhatsAppCampaign;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -21,6 +24,21 @@ use UnitEnum;
 class WhatsAppCampaignResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCampaigns;
+    }
+
+    public static function canViewAny(): bool
+    {
+        return static::tenantHasRequiredModule()
+            && (CurrentCompanyAccess::allows(CompanyPermission::ManageCampaigns)
+                || CurrentCompanyAccess::allows(CompanyPermission::SendCampaigns));
+    }
 
     protected static ?string $model = WhatsAppCampaign::class;
 

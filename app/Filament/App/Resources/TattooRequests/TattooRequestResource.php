@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources\TattooRequests;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\TattooRequests\Pages\CreateTattooRequest;
 use App\Filament\App\Resources\TattooRequests\Pages\EditTattooRequest;
@@ -36,6 +37,14 @@ use UnitEnum;
 class TattooRequestResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewTattooRequests;
+    }
 
     protected static ?string $model = TattooRequest::class;
 
@@ -199,6 +208,7 @@ class TattooRequestResource extends Resource
         $user = auth()->user();
 
         return $user !== null && ($user->is_super_admin
-            || ($company && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageAppointments)));
+            || ($company && (app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageTattooRequests)
+                || app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageAppointments))));
     }
 }

@@ -19,7 +19,8 @@ class TattooRequestPolicy
         $company = Filament::getTenant();
 
         return $company instanceof Company && $company->isTattooStudio()
-            && $this->recordBelongsToAccessibleTenant($user, $company);
+            && $this->recordBelongsToAccessibleTenant($user, $company)
+            && $this->allowsPermission($user, CompanyPermission::ViewTattooRequests, $company);
     }
 
     public function view(User $user, TattooRequest $request): bool
@@ -54,6 +55,7 @@ class TattooRequestPolicy
     protected function canManage(User $user, Company $company): bool
     {
         return $user->is_super_admin
+            || app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageTattooRequests)
             || app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageAppointments);
     }
 
