@@ -32,6 +32,7 @@ class WhatsAppAutomationFactory extends Factory
             'quiet_hours_start' => $defaults['quiet_hours_start'],
             'quiet_hours_end' => $defaults['quiet_hours_end'],
             'message_template' => $defaults['message_template'],
+            'coupon_text' => null,
         ];
     }
 
@@ -57,6 +58,11 @@ class WhatsAppAutomationFactory extends Factory
         return $this->ofType(WhatsAppAutomationType::WinBack);
     }
 
+    public function birthday(): static
+    {
+        return $this->ofType(WhatsAppAutomationType::Birthday);
+    }
+
     public function enabled(): static
     {
         return $this->state(fn (array $attributes) => [
@@ -72,7 +78,10 @@ class WhatsAppAutomationFactory extends Factory
             'type' => $type,
             'delay_value' => $defaults['delay_value'],
             'cooldown_days' => $defaults['cooldown_days'],
+            'quiet_hours_start' => $defaults['quiet_hours_start'],
+            'quiet_hours_end' => $defaults['quiet_hours_end'],
             'message_template' => $defaults['message_template'],
+            'coupon_text' => $defaults['coupon_text'],
         ]);
     }
 }

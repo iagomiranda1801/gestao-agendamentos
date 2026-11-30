@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'quiet_hours_start',
     'quiet_hours_end',
     'message_template',
+    'coupon_text',
 ])]
 class WhatsAppAutomation extends Model
 {

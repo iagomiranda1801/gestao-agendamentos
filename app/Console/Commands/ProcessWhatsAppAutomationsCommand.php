@@ -10,7 +10,7 @@ class ProcessWhatsAppAutomationsCommand extends Command
 {
     protected $signature = 'whatsapp:process-automations';
 
-    protected $description = 'Envia lembretes, pós-venda e reconquista de WhatsApp que já estão na janela';
+    protected $description = 'Envia lembretes, pós-venda, reconquista e aniversários de WhatsApp que já estão na janela';
 
     public function handle(WhatsAppAutomationService $automations): int
     {

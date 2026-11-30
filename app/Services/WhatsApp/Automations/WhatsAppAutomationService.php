@@ -83,11 +83,38 @@ class WhatsAppAutomationService
     {
         $automation = $this->getOrCreate($company, $type);
 
+        $template = trim((string) ($data['message_template'] ?? $automation->message_template));
+
+        if ($template === '') {
+            throw ValidationException::withMessages([
+                'message_template' => 'Informe o texto da mensagem.',
+            ]);
+        }
+
+        if ($type === WhatsAppAutomationType::Birthday) {
+            $coupon = trim((string) ($data['coupon_text'] ?? $automation->coupon_text ?? ''));
+
+            $automation->fill([
+                'is_enabled' => (bool) ($data['is_enabled'] ?? $automation->is_enabled),
+                'delay_value' => $automation->delay_value ?: 1,
+                'cooldown_days' => $automation->cooldown_days ?: 365,
+                'quiet_hours_start' => $this->normalizeTime(
+                    $data['quiet_hours_start'] ?? $data['send_hour'] ?? $automation->quiet_hours_start,
+                    '09:00:00',
+                ),
+                'quiet_hours_end' => $automation->quiet_hours_end ?: '20:00:00',
+                'message_template' => $template,
+                'coupon_text' => $coupon !== '' ? $coupon : null,
+            ]);
+            $automation->save();
+
+            return $automation->refresh();
+        }
+
         $delay = $type === WhatsAppAutomationType::Reminder
             ? 24
             : (int) ($data['delay_value'] ?? $automation->delay_value);
         $cooldown = (int) ($data['cooldown_days'] ?? $automation->cooldown_days);
-        $template = trim((string) ($data['message_template'] ?? $automation->message_template));
 
         if ($delay < 1) {
             throw ValidationException::withMessages([
@@ -110,12 +137,6 @@ class WhatsAppAutomationService
         if ($cooldown < 0 || $cooldown > 365) {
             throw ValidationException::withMessages([
                 'cooldown_days' => 'O intervalo mínimo entre envios deve estar entre 0 e 365 dias.',
-            ]);
-        }
-
-        if ($template === '') {
-            throw ValidationException::withMessages([
-                'message_template' => 'Informe o texto da mensagem.',
             ]);
         }
 
@@ -155,6 +176,7 @@ class WhatsAppAutomationService
 
         $queued = $this->queueDueReminders($company);
         $queued += $this->queueDueAfterSales($company);
+        $queued += $this->queueDueBirthdays($company);
 
         if ($this->modules->hasModule($company, CompanyModule::Marketing)) {
             $queued += $this->queueDueWinBacks($company);
@@ -316,6 +338,15 @@ class WhatsAppAutomationService
         return $minutes < $start || $minutes >= $end;
     }
 
+    public function isAfterSendHour(Company $company, WhatsAppAutomation $automation): bool
+    {
+        $local = CompanyDateTime::nowLocal($company);
+        $minutes = ((int) $local->format('H') * 60) + (int) $local->format('i');
+        $start = CompanyDateTime::timeToMinutes(substr((string) $automation->quiet_hours_start, 0, 8));
+
+        return $minutes >= $start;
+    }
+
     protected function queueDueReminders(Company $company): int
     {
         $automation = $this->getOrCreate($company, WhatsAppAutomationType::Reminder);
@@ -387,6 +418,54 @@ class WhatsAppAutomationService
         return $queued;
     }
 
+    protected function queueDueBirthdays(Company $company): int
+    {
+        $automation = $this->getOrCreate($company, WhatsAppAutomationType::Birthday);
+
+        if (! $automation->is_enabled) {
+            return 0;
+        }
+
+        if (! $this->isAfterSendHour($company, $automation) || $this->resolveInstance($company) === null) {
+            return 0;
+        }
+
+        $local = CompanyDateTime::nowLocal($company);
+        $month = (int) $local->format('n');
+        $day = (int) $local->format('j');
+        $includeFeb29 = $month === 2 && $day === 28 && ! $local->isLeapYear();
+
+        $queued = 0;
+
+        Client::query()
+            ->where('company_id', $company->getKey())
+            ->where('is_active', true)
+            ->whereNotNull('birth_date')
+            ->where(function ($query) use ($month, $day, $includeFeb29): void {
+                $query->where(function ($query) use ($month, $day): void {
+                    $query->whereMonth('birth_date', $month)
+                        ->whereDay('birth_date', $day);
+                });
+
+                if ($includeFeb29) {
+                    $query->orWhere(function ($query): void {
+                        $query->whereMonth('birth_date', 2)
+                            ->whereDay('birth_date', 29);
+                    });
+                }
+            })
+            ->orderBy('id')
+            ->limit(8)
+            ->get()
+            ->each(function (Client $client) use ($automation, &$queued): void {
+                if ($this->queueCandidate($automation, $client, null, null)) {
+                    $queued++;
+                }
+            });
+
+        return $queued;
+    }
+
     protected function queueDueWinBacks(Company $company): int
     {
         $automation = $this->getOrCreate($company, WhatsAppAutomationType::WinBack);
@@ -445,7 +524,13 @@ class WhatsAppAutomationService
         }
 
         if (! $ignoreQuietHours
-            && $automation->type !== WhatsAppAutomationType::Reminder
+            && $automation->type === WhatsAppAutomationType::Birthday
+            && ! $this->isAfterSendHour($company, $automation)) {
+            return false;
+        }
+
+        if (! $ignoreQuietHours
+            && ! in_array($automation->type, [WhatsAppAutomationType::Reminder, WhatsAppAutomationType::Birthday], true)
             && $this->isQuietHours($company, $automation)) {
             return false;
         }
@@ -476,7 +561,7 @@ class WhatsAppAutomationService
             return false;
         }
 
-        if ($type->requiresMarketingOptIn() && ! $this->outbound->allowsMarketing($company)) {
+        if ($type->requiresMarketingOptIn() && $type !== WhatsAppAutomationType::Birthday && ! $this->outbound->allowsMarketing($company)) {
             return false;
         }
 
@@ -487,6 +572,46 @@ class WhatsAppAutomationService
         if (in_array($type, [WhatsAppAutomationType::AfterSales, WhatsAppAutomationType::WinBack], true)
             && $this->hasFutureAppointment($company, $client, $appointment)) {
             return false;
+        }
+
+        $birthdayYear = $type === WhatsAppAutomationType::Birthday
+            ? (int) CompanyDateTime::nowLocal($company)->format('Y')
+            : null;
+
+        if ($type === WhatsAppAutomationType::Birthday) {
+            $existingBirthday = WhatsAppAutomationSend::query()
+                ->where('whatsapp_automation_id', $automation->getKey())
+                ->where('client_id', $client->getKey())
+                ->where('birthday_year', $birthdayYear)
+                ->first();
+
+            if ($existingBirthday !== null) {
+                if (in_array($existingBirthday->status, [
+                    WhatsAppAutomationSendStatus::Pending,
+                    WhatsAppAutomationSendStatus::Sent,
+                ], true)) {
+                    return false;
+                }
+
+                $existingBirthday->forceFill([
+                    'phone' => $phone,
+                    'message_snapshot' => $this->messages->render(
+                        $company,
+                        (string) $automation->message_template,
+                        $client,
+                        null,
+                        null,
+                        $automation->coupon_text,
+                    ),
+                    'status' => WhatsAppAutomationSendStatus::Pending,
+                    'skip_reason' => null,
+                    'sent_at' => null,
+                ])->save();
+
+                SendWhatsAppAutomationJob::dispatch($existingBirthday->getKey());
+
+                return true;
+            }
         }
 
         $alreadyQueued = WhatsAppAutomationSend::query()
@@ -514,6 +639,11 @@ class WhatsAppAutomationService
                         });
                 },
             )
+            ->when(
+                $type === WhatsAppAutomationType::Birthday,
+                fn ($query) => $query->where('client_id', $client->getKey())
+                    ->where('birthday_year', $birthdayYear),
+            )
             ->exists();
 
         if ($alreadyQueued) {
@@ -522,10 +652,15 @@ class WhatsAppAutomationService
 
         $send = new WhatsAppAutomationSend([
             'client_id' => $client->getKey(),
-            'appointment_id' => $type === WhatsAppAutomationType::WinBack ? null : $appointment?->getKey(),
+            'appointment_id' => in_array($type, [WhatsAppAutomationType::WinBack, WhatsAppAutomationType::Birthday], true)
+                ? null
+                : $appointment?->getKey(),
             'appointment_start_at' => $type === WhatsAppAutomationType::Reminder ? $appointment?->start_at : null,
             'reminder_hours' => $type === WhatsAppAutomationType::Reminder ? $reminderHours : null,
-            'attendance_id' => $type === WhatsAppAutomationType::WinBack ? null : $attendance?->getKey(),
+            'attendance_id' => in_array($type, [WhatsAppAutomationType::WinBack, WhatsAppAutomationType::Birthday], true)
+                ? null
+                : $attendance?->getKey(),
+            'birthday_year' => $birthdayYear,
             'type' => $type,
             'phone' => $phone,
             'message_snapshot' => $this->messages->render(
@@ -534,6 +669,7 @@ class WhatsAppAutomationService
                 $client,
                 $appointment,
                 $attendance,
+                $type === WhatsAppAutomationType::Birthday ? $automation->coupon_text : null,
             ),
             'status' => WhatsAppAutomationSendStatus::Pending,
         ]);
@@ -604,7 +740,7 @@ class WhatsAppAutomationService
         return $instance !== '' ? $instance : null;
     }
 
-    protected function normalizeTime(mixed $value): string
+    protected function normalizeTime(mixed $value, string $default = '08:00:00'): string
     {
         $raw = substr((string) $value, 0, 8);
 
@@ -616,6 +752,6 @@ class WhatsAppAutomationService
             return $raw;
         }
 
-        return '08:00:00';
+        return $default;
     }
 }

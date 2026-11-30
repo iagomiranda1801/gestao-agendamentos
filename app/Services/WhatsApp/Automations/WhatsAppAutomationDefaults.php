@@ -13,7 +13,8 @@ class WhatsAppAutomationDefaults
      *     cooldown_days: int,
      *     quiet_hours_start: string,
      *     quiet_hours_end: string,
-     *     message_template: string
+     *     message_template: string,
+     *     coupon_text: string|null
      * }
      */
     public static function forType(WhatsAppAutomationType $type, ?Company $company = null): array
@@ -25,20 +26,27 @@ class WhatsAppAutomationDefaults
                 WhatsAppAutomationType::Reminder => 24,
                 WhatsAppAutomationType::AfterSales => 2,
                 WhatsAppAutomationType::WinBack => 30,
+                WhatsAppAutomationType::Birthday => 1,
             },
             'cooldown_days' => match ($type) {
                 WhatsAppAutomationType::Reminder => 0,
                 WhatsAppAutomationType::AfterSales => 7,
                 WhatsAppAutomationType::WinBack => 30,
+                WhatsAppAutomationType::Birthday => 365,
             },
-            'quiet_hours_start' => '08:00:00',
+            'quiet_hours_start' => $type === WhatsAppAutomationType::Birthday ? '09:00:00' : '08:00:00',
             'quiet_hours_end' => '20:00:00',
             'message_template' => self::template($type, $carWash),
+            'coupon_text' => null,
         ];
     }
 
     public static function template(WhatsAppAutomationType $type, bool $carWash): string
     {
+        if ($type === WhatsAppAutomationType::Birthday) {
+            return 'Feliz aniversário, {nome}! A equipe da {empresa} deseja um dia especial para você.';
+        }
+
         if ($carWash) {
             return match ($type) {
                 WhatsAppAutomationType::Reminder => <<<'TXT'

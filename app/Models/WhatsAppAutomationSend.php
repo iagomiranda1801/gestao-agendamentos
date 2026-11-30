@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'appointment_start_at',
     'reminder_hours',
     'attendance_id',
+    'birthday_year',
     'type',
     'phone',
     'message_snapshot',
@@ -43,6 +44,7 @@ class WhatsAppAutomationSend extends Model
             'status' => WhatsAppAutomationSendStatus::class,
             'appointment_start_at' => 'datetime',
             'reminder_hours' => 'integer',
+            'birthday_year' => 'integer',
             'sent_at' => 'datetime',
         ];
     }

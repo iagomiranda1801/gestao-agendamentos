@@ -7,6 +7,7 @@ enum WhatsAppAutomationType: string
     case Reminder = 'reminder';
     case AfterSales = 'after_sales';
     case WinBack = 'win_back';
+    case Birthday = 'birthday';
 
     public function label(): string
     {
@@ -14,12 +15,13 @@ enum WhatsAppAutomationType: string
             self::Reminder => 'Lembrete de horário',
             self::AfterSales => 'Pós-venda',
             self::WinBack => 'Reconquista',
+            self::Birthday => 'Aniversário',
         };
     }
 
     public function requiresMarketingOptIn(): bool
     {
-        return $this === self::WinBack;
+        return in_array($this, [self::WinBack, self::Birthday], true);
     }
 
     public function delayUnitLabel(): string
@@ -28,6 +30,7 @@ enum WhatsAppAutomationType: string
             self::Reminder => 'horas antes',
             self::AfterSales => 'horas depois',
             self::WinBack => 'dias sem visita',
+            self::Birthday => 'horário de envio',
         };
     }
 

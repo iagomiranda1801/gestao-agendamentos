@@ -8,6 +8,7 @@ enum WhatsAppOutboundKind: string
     case Reminder = 'reminder';
     case AfterSales = 'after_sales';
     case Marketing = 'marketing';
+    case Birthday = 'birthday';
     case BotReply = 'bot_reply';
 
     public function bypassesDailyLimit(): bool
@@ -45,6 +46,7 @@ enum WhatsAppOutboundKind: string
             WhatsAppAutomationType::Reminder => self::Reminder,
             WhatsAppAutomationType::AfterSales => self::AfterSales,
             WhatsAppAutomationType::WinBack => self::Marketing,
+            WhatsAppAutomationType::Birthday => self::Birthday,
         };
     }
 }
