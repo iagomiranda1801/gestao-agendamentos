@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\FinancialAccount;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -25,13 +26,13 @@ class FinancialAccountPolicy
 
     public function create(User $user): bool
     {
-        return $this->userCanManageFinancialSettings($user);
+        return $this->userCanManageFinancialSettings($user) || $this->financialPermission($user, null, CompanyPermission::ManageFinancialAccounts);
     }
 
     public function update(User $user, FinancialAccount $account): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $account->company)
-            && $this->userCanManageFinancialSettings($user, $account->company);
+            && ($this->userCanManageFinancialSettings($user, $account->company) || $this->financialPermission($user, $account->company, CompanyPermission::ManageFinancialAccounts));
     }
 
     public function delete(User $user, FinancialAccount $account): bool

@@ -4,11 +4,14 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\CommissionType;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Policies\CompanyFinancialSettingPolicy;
 use App\Services\Financial\CompanyFinancialSettingService;
 use App\Services\Financial\FinancialDistributionValidator;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -29,6 +32,7 @@ use UnitEnum;
 class FinancialSettingsPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'configuracoes-financeiras';
 
@@ -47,15 +51,18 @@ class FinancialSettingsPage extends Page
      */
     public ?array $data = [];
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new CompanyFinancialSettingPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewFinancial);
     }
 
     public function mount(): void

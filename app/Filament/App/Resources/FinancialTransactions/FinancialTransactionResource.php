@@ -3,9 +3,11 @@
 namespace App\Filament\App\Resources\FinancialTransactions;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionDirection;
 use App\Enums\FinancialTransactionType;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\FinancialTransactions\Pages\ListFinancialTransactions;
 use App\Models\FinancialTransaction;
 use BackedEnum;
@@ -23,6 +25,14 @@ use UnitEnum;
 class FinancialTransactionResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
 
     protected static ?string $model = FinancialTransaction::class;
 

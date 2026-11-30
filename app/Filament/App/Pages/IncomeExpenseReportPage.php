@@ -4,14 +4,17 @@ namespace App\Filament\App\Pages;
 
 use App\DataTransferObjects\Financial\IncomeExpenseReport;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialDashboardPeriod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Pages\Concerns\HasFinancialPeriodFilters;
 use App\Models\Company;
 use App\Policies\FinancialReportPolicy;
 use App\Services\Financial\FinancialDashboardAggregator;
 use App\Services\Financial\IncomeExpenseReportAggregator;
 use App\Services\Financial\IncomeExpenseReportExporter;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -28,6 +31,7 @@ class IncomeExpenseReportPage extends Page
     use HasFiltersForm;
     use HasFinancialPeriodFilters;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'receitas-e-gastos';
 
@@ -43,15 +47,18 @@ class IncomeExpenseReportPage extends Page
 
     protected string $view = 'filament.app.pages.income-expense-report-page';
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancialReports;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new FinancialReportPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewFinancialReports);
     }
 
     public function mount(): void

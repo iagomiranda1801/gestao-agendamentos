@@ -6,18 +6,9 @@ use App\Filament\App\Pages\AssistanceConversationsPage;
 use App\Filament\App\Pages\AssistanceFlowPage;
 use App\Filament\App\Pages\CalendarPage;
 use App\Filament\App\Pages\CarWashFlowPage;
-use App\Filament\App\Pages\CashFlowPage;
-use App\Filament\App\Pages\CashPage;
 use App\Filament\App\Pages\Dashboard;
 use App\Filament\App\Pages\DeviceCompatibilityPage;
-use App\Filament\App\Pages\ExpenseByCategoryReportPage;
-use App\Filament\App\Pages\FinancialDashboard;
-use App\Filament\App\Pages\FinancialOverviewPage;
-use App\Filament\App\Pages\FinancialSettingsPage;
-use App\Filament\App\Pages\IncomeExpenseReportPage;
 use App\Filament\App\Pages\LapsedClientsPage;
-use App\Filament\App\Pages\ManagerialDrePage;
-use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Pages\SchedulingSettingsPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
 use App\Filament\App\Pages\WhatsAppAutomationsPage;
@@ -27,17 +18,11 @@ use App\Filament\App\Resources\Attendances\AttendanceResource;
 use App\Filament\App\Resources\ClinicalAlerts\ClinicalAlertResource;
 use App\Filament\App\Resources\ClinicalAttachments\ClinicalAttachmentResource;
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
-use App\Filament\App\Resources\ExpenseCategories\ExpenseCategoryResource;
-use App\Filament\App\Resources\FinancialAccounts\FinancialAccountResource;
-use App\Filament\App\Resources\FinancialTransactions\FinancialTransactionResource;
 use App\Filament\App\Resources\Odontograms\OdontogramResource;
-use App\Filament\App\Resources\Payables\PayableResource;
-use App\Filament\App\Resources\Receivables\ReceivableResource;
 use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Filament\App\Resources\TattooRequests\TattooRequestResource;
-use App\Filament\App\Resources\Transfers\TransferResource;
 use App\Filament\App\Resources\TreatmentPlans\TreatmentPlanResource;
 use App\Filament\App\Resources\WhatsAppBotConversations\WhatsAppBotConversationResource;
 use App\Filament\App\Resources\WhatsAppCampaigns\WhatsAppCampaignResource;
@@ -74,17 +59,11 @@ class CompanyPermissionCoverageTest extends TestCase
         ClinicalAlertResource::class,
         ClinicalAttachmentResource::class,
         ClinicalEntryResource::class,
-        ExpenseCategoryResource::class,
-        FinancialAccountResource::class,
-        FinancialTransactionResource::class,
         OdontogramResource::class,
-        PayableResource::class,
-        ReceivableResource::class,
         ScheduleBlockResource::class,
         ServiceOrderResource::class,
         TattooAiConversationResource::class,
         TattooRequestResource::class,
-        TransferResource::class,
         TreatmentPlanResource::class,
         WhatsAppBotConversationResource::class,
         WhatsAppCampaignResource::class,
@@ -94,18 +73,9 @@ class CompanyPermissionCoverageTest extends TestCase
         AssistanceFlowPage::class,
         CalendarPage::class,
         CarWashFlowPage::class,
-        CashFlowPage::class,
-        CashPage::class,
         Dashboard::class,
         DeviceCompatibilityPage::class,
-        ExpenseByCategoryReportPage::class,
-        FinancialDashboard::class,
-        FinancialOverviewPage::class,
-        FinancialSettingsPage::class,
-        IncomeExpenseReportPage::class,
         LapsedClientsPage::class,
-        ManagerialDrePage::class,
-        RegisterExpensePage::class,
         SchedulingSettingsPage::class,
         WhatsAppAutomationsPage::class,
     ];

@@ -3,14 +3,16 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\PaymentMethod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialAccount;
 use App\Models\Supplier;
-use App\Policies\PayablePolicy;
 use App\Services\Financial\PayableService;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -33,6 +35,7 @@ use UnitEnum;
 class RegisterExpensePage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'registrar-despesa';
 
@@ -51,15 +54,18 @@ class RegisterExpensePage extends Page
      */
     public ?array $data = [];
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::CreatePayables;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new PayablePolicy)->create($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::CreatePayables);
     }
 
     public function mount(): void

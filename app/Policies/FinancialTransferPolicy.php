@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\FinancialTransfer;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -25,7 +26,7 @@ class FinancialTransferPolicy
 
     public function create(User $user): bool
     {
-        return $this->userCanManageFinancialSettings($user);
+        return $this->userCanManageFinancialSettings($user) || $this->financialPermission($user, null, CompanyPermission::ManageTransfers);
     }
 
     public function update(User $user, FinancialTransfer $transfer): bool
@@ -41,7 +42,7 @@ class FinancialTransferPolicy
     public function reverse(User $user, FinancialTransfer $transfer): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $transfer->company)
-            && $this->userCanManageFinancialSettings($user, $transfer->company)
+            && ($this->userCanManageFinancialSettings($user, $transfer->company) || $this->financialPermission($user, $transfer->company, CompanyPermission::ManageTransfers))
             && ! $transfer->isReversed();
     }
 }

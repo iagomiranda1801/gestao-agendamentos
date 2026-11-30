@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Transfers;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Transfers\Pages\ListTransfers;
 use App\Models\FinancialTransfer;
 use BackedEnum;
@@ -18,6 +20,14 @@ use UnitEnum;
 class TransferResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
 
     protected static ?string $model = FinancialTransfer::class;
 

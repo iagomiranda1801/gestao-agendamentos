@@ -3,10 +3,12 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Pages\Concerns\HasFinancialPeriodFilters;
 use App\Filament\App\Widgets\FinancialOverviewStatsWidget;
-use App\Policies\FinancialReportPolicy;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Pages\Dashboard as BaseDashboard;
 use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
@@ -21,6 +23,7 @@ class FinancialOverviewPage extends BaseDashboard
     use HasFiltersForm;
     use HasFinancialPeriodFilters;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static string $routePath = '/visao-financeira';
 
@@ -36,15 +39,18 @@ class FinancialOverviewPage extends BaseDashboard
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPresentationChartLine;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancialReports;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new FinancialReportPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewFinancialReports);
     }
 
     public function mount(): void

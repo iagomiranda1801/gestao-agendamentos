@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Receivables;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Receivables\Pages\ListReceivables;
 use App\Filament\App\Resources\Receivables\RelationManagers\PaymentsRelationManager;
 use App\Filament\App\Resources\Receivables\Tables\ReceivablesTable;
@@ -19,6 +21,14 @@ use UnitEnum;
 class ReceivableResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewReceivables;
+    }
 
     protected static ?string $model = Receivable::class;
 

@@ -3,14 +3,16 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialDashboardPeriod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Pages\Concerns\HasFinancialPeriodFilters;
 use App\Models\Company;
 use App\Models\FinancialAccount;
-use App\Policies\FinancialReportPolicy;
 use App\Services\Financial\FinancialCashFlowAggregator;
 use App\Services\Financial\FinancialDashboardAggregator;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -25,6 +27,7 @@ class CashFlowPage extends Page
     use HasFiltersForm;
     use HasFinancialPeriodFilters;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'fluxo-de-caixa';
 
@@ -40,15 +43,19 @@ class CashFlowPage extends Page
 
     protected string $view = 'filament.app.pages.cash-flow-page';
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewCashFlow;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new FinancialReportPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewCashFlow)
+            || CurrentCompanyAccess::allows(CompanyPermission::ViewFinancialReports);
     }
 
     public function mount(): void

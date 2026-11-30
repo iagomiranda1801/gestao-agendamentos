@@ -3,10 +3,12 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialDashboardPeriod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Widgets\FinancialStatsWidget;
-use App\Policies\ReceivablePolicy;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -23,6 +25,7 @@ class FinancialDashboard extends BaseDashboard
 {
     use HasFiltersForm;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static string $routePath = '/dashboard-financeiro';
 
@@ -40,15 +43,19 @@ class FinancialDashboard extends BaseDashboard
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new ReceivablePolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewFinancial)
+            || CurrentCompanyAccess::allows(CompanyPermission::ViewReceivables);
     }
 
     public function mount(): void

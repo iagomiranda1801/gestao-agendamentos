@@ -4,12 +4,14 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\CashSessionStatus;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\CashRegister;
 use App\Models\CashSession;
 use App\Models\Company;
-use App\Policies\CashSessionPolicy;
 use App\Services\Financial\CashSessionService;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -24,6 +26,7 @@ use UnitEnum;
 class CashPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'caixa';
 
@@ -41,15 +44,19 @@ class CashPage extends Page
 
     public ?int $selectedRegisterId = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCash;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new CashSessionPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ManageCash)
+            || CurrentCompanyAccess::allows(CompanyPermission::ViewFinancial);
     }
 
     public function mount(): void

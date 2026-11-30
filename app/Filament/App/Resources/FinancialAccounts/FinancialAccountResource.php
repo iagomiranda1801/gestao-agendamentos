@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\FinancialAccounts;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\FinancialAccounts\Pages\CreateFinancialAccount;
 use App\Filament\App\Resources\FinancialAccounts\Pages\EditFinancialAccount;
 use App\Filament\App\Resources\FinancialAccounts\Pages\ListFinancialAccounts;
@@ -22,6 +24,14 @@ use UnitEnum;
 class FinancialAccountResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
 
     protected static ?string $model = FinancialAccount::class;
 

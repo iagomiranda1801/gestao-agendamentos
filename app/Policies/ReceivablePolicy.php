@@ -15,13 +15,15 @@ class ReceivablePolicy
 
     public function viewAny(User $user): bool
     {
-        return $this->userCanViewFinancialRecords($user);
+        return $this->userCanViewFinancialRecords($user)
+            || $this->financialPermission($user, null, CompanyPermission::ViewReceivables);
     }
 
     public function view(User $user, Receivable $receivable): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $receivable->company)
-            && $this->userCanViewFinancialRecords($user, $receivable->company);
+            && ($this->userCanViewFinancialRecords($user, $receivable->company)
+                || $this->financialPermission($user, $receivable->company, CompanyPermission::ViewReceivables));
     }
 
     public function create(User $user): bool

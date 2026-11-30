@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\ExpenseCategories;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\ExpenseCategories\Pages\CreateExpenseCategory;
 use App\Filament\App\Resources\ExpenseCategories\Pages\EditExpenseCategory;
 use App\Filament\App\Resources\ExpenseCategories\Pages\ListExpenseCategories;
@@ -21,6 +23,14 @@ use UnitEnum;
 class ExpenseCategoryResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewFinancial;
+    }
 
     protected static ?string $model = ExpenseCategory::class;
 
