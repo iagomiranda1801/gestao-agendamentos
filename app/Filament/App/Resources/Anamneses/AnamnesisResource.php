@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Anamneses;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Anamneses\Pages\CreateAnamnesis;
 use App\Filament\App\Resources\Anamneses\Pages\EditAnamnesis;
 use App\Filament\App\Resources\Anamneses\Pages\ListAnamneses;
@@ -20,6 +22,9 @@ use UnitEnum;
 class AnamnesisResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = DentalAnamnesis::class;
 
@@ -36,6 +41,11 @@ class AnamnesisResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentCheck;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewClinicalRecords;
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

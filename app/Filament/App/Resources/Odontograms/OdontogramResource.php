@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Odontograms;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Odontograms\Pages\CreateOdontogram;
 use App\Filament\App\Resources\Odontograms\Pages\EditOdontogram;
 use App\Filament\App\Resources\Odontograms\Pages\ListOdontograms;
@@ -22,6 +24,9 @@ use UnitEnum;
 class OdontogramResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = DentalOdontogram::class;
 
@@ -38,6 +43,11 @@ class OdontogramResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquaresPlus;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewClinicalRecords;
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

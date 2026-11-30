@@ -3,10 +3,13 @@
 namespace App\Filament\App\Resources\ServiceOrders;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Models\Client;
 use App\Models\ServiceOrder;
 use App\Services\ServiceOrders\ServiceOrderService;
+use App\Support\CurrentCompanyAccess;
 use App\Support\PhoneNormalizer;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -29,6 +32,9 @@ use UnitEnum;
 class ServiceOrderResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = ServiceOrder::class;
 
@@ -45,6 +51,22 @@ class ServiceOrderResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-wrench-screwdriver';
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewServiceOrders;
+    }
+
+    public static function canViewAny(): bool
+    {
+        if (! parent::canViewAny()) {
+            return false;
+        }
+
+        return static::tenantHasRequiredModule()
+            && (static::tenantAllowsRequiredPermission()
+                || CurrentCompanyAccess::allows(CompanyPermission::ManageServiceOrders));
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

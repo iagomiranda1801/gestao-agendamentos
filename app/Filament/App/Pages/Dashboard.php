@@ -2,9 +2,12 @@
 
 namespace App\Filament\App\Pages;
 
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
 use App\Models\Company;
+use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Services\Company\PersonalTrainerSetupService;
 use App\Services\Dashboard\OperationalDashboardAggregator;
 use Filament\Facades\Filament;
@@ -17,6 +20,25 @@ class Dashboard extends BaseDashboard
     protected static ?string $navigationLabel = 'Início';
 
     protected static ?string $title = 'Início';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewDashboard;
+    }
+
+    public static function canAccess(): bool
+    {
+        if (! parent::canAccess()) {
+            return false;
+        }
+
+        $user = auth()->user();
+        $company = Filament::getTenant();
+
+        return $user instanceof User
+            && $company instanceof Company
+            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ViewDashboard);
+    }
 
     public function getTitle(): string
     {

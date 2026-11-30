@@ -50,6 +50,11 @@ class DeviceCompatibilityPage extends Page
     #[Locked]
     public ?string $searchError = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageDeviceCompatibility;
+    }
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -58,7 +63,7 @@ class DeviceCompatibilityPage extends Page
         return $user instanceof User && $user->is_active
             && $company instanceof Company && $company->is_active && $company->isTechnicalAssistance()
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::ServiceOrders)
-            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageServiceOrders);
+            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageDeviceCompatibility);
     }
 
     public function mount(): void

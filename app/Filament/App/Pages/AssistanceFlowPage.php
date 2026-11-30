@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Pages;
 
+use App\Enums\CompanyPermission;
 use App\Models\AssistanceBotFlow;
 use App\Models\Company;
 use App\Models\User;
@@ -62,6 +63,11 @@ class AssistanceFlowPage extends Page
 
     #[Locked]
     public string $simulationName = 'João';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageWhatsAppFlows;
+    }
 
     public static function canAccess(): bool
     {

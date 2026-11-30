@@ -4,7 +4,6 @@ namespace App\Services\ServiceOrders\Bot;
 
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
-use App\Enums\CompanyRole;
 use App\Models\AssistanceBotFlow;
 use App\Models\AssistanceBotFlowVersion;
 use App\Models\Company;
@@ -18,11 +17,16 @@ class AssistanceFlowService
 {
     public function allows(Company $company, User $user, bool $edit = true): bool
     {
+        $permissions = app(CompanyPermissionService::class);
+
         return $company->is_active && $user->is_active && $company->isTechnicalAssistance()
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::WhatsApp)
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::ServiceOrders)
-            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageServiceOrders)
-            && (! $edit || $user->hasActiveRoleInCompany($company, CompanyRole::CompanyAdmin, CompanyRole::Manager));
+            && ($edit
+                ? $permissions->allows($user, $company, CompanyPermission::ManageServiceOrders)
+                    && $permissions->allows($user, $company, CompanyPermission::ManageWhatsAppFlows)
+                : ($permissions->allows($user, $company, CompanyPermission::ViewServiceOrders)
+                    || $permissions->allows($user, $company, CompanyPermission::ManageServiceOrders)));
     }
 
     public function get(Company $company, User $user): AssistanceBotFlow

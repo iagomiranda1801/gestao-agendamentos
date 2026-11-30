@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Pages;
 
+use App\Enums\CompanyPermission;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
 use App\Models\AssistanceBotConversation;
 use App\Models\AssistanceBotRequest;
@@ -35,6 +36,11 @@ class AssistanceConversationsPage extends Page
 
     #[Locked]
     public ?int $selectedId = null;
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewServiceOrders;
+    }
 
     public static function canAccess(): bool
     {

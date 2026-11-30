@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\TreatmentPlans;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\TreatmentPlans\Pages\CreateTreatmentPlan;
 use App\Filament\App\Resources\TreatmentPlans\Pages\EditTreatmentPlan;
 use App\Filament\App\Resources\TreatmentPlans\Pages\ListTreatmentPlans;
@@ -22,6 +24,9 @@ use UnitEnum;
 class TreatmentPlanResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = DentalTreatmentPlan::class;
 
@@ -38,6 +43,11 @@ class TreatmentPlanResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentCurrencyDollar;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageTreatmentPlans;
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

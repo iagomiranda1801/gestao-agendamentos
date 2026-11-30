@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\ScheduleBlocks;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\ScheduleBlocks\Pages\CreateScheduleBlock;
 use App\Filament\App\Resources\ScheduleBlocks\Pages\EditScheduleBlock;
 use App\Filament\App\Resources\ScheduleBlocks\Pages\ListScheduleBlocks;
@@ -25,6 +27,9 @@ use UnitEnum;
 class ScheduleBlockResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = ScheduleBlock::class;
 
@@ -79,6 +84,11 @@ class ScheduleBlockResource extends Resource
             'create' => CreateScheduleBlock::route('/create'),
             'edit' => EditScheduleBlock::route('/{record}/edit'),
         ];
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageScheduleBlocks;
     }
 
     protected static function requiredCompanyModule(): CompanyModule

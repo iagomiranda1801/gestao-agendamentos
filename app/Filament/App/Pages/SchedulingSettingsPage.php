@@ -3,6 +3,7 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\Weekday;
 use App\Enums\WhatsAppAutomationType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
@@ -718,6 +719,11 @@ class SchedulingSettingsPage extends Page
                         Actions::make($this->getFormActions()),
                     ]),
             ]);
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageSchedulingSettings;
     }
 
     protected static function requiredCompanyModule(): CompanyModule

@@ -4,7 +4,6 @@ namespace App\Services\CarWash;
 
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
-use App\Enums\CompanyRole;
 use App\Models\CarWashBotFlow;
 use App\Models\CarWashBotFlowVersion;
 use App\Models\Company;
@@ -22,7 +21,7 @@ class CarWashFlowService
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::WhatsApp)
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::Scheduling)
             && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageAppointments)
-            && (! $edit || $user->hasActiveRoleInCompany($company, CompanyRole::CompanyAdmin, CompanyRole::Manager));
+            && (! $edit || app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageWhatsAppFlows));
     }
 
     public function get(Company $company, User $user): CarWashBotFlow

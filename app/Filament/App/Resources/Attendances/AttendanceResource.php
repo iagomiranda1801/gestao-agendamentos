@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Attendances;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Attendances\Pages\ListAttendances;
 use App\Filament\App\Resources\Attendances\Pages\ViewAttendance;
 use App\Filament\App\Resources\Attendances\RelationManagers\HistoriesRelationManager;
@@ -28,6 +30,9 @@ use UnitEnum;
 class AttendanceResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = Attendance::class;
 
@@ -102,6 +107,11 @@ class AttendanceResource extends Resource
         }
 
         return app(AttendancePolicy::class)->scopeAccessibleToUser($query, $user, $company);
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewAppointments;
     }
 
     protected static function requiredCompanyModule(): CompanyModule

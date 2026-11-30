@@ -553,6 +553,11 @@ class CalendarPage extends Page
         ]);
     }
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewAppointments;
+    }
+
     protected static function requiredCompanyModule(): CompanyModule
     {
         return CompanyModule::Scheduling;

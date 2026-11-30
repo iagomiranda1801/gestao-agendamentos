@@ -3,13 +3,15 @@
 namespace App\Filament\App\Resources\ClinicalEntries;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
-use App\Support\CompanyTerminology;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\ClinicalEntries\Pages\CreateClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Pages\EditClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Pages\ListClinicalEntries;
 use App\Filament\App\Resources\ClinicalEntries\Schemas\ClinicalEntryForm;
 use App\Models\DentalClinicalEntry;
+use App\Support\CompanyTerminology;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -21,6 +23,9 @@ use UnitEnum;
 class ClinicalEntryResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = DentalClinicalEntry::class;
 
@@ -37,6 +42,11 @@ class ClinicalEntryResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewClinicalRecords;
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

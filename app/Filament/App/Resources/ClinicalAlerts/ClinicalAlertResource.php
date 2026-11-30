@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\ClinicalAlerts;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\ClinicalAlerts\Pages\CreateClinicalAlert;
 use App\Filament\App\Resources\ClinicalAlerts\Pages\ListClinicalAlerts;
 use App\Models\Company;
@@ -29,6 +31,9 @@ use UnitEnum;
 class ClinicalAlertResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
 
     protected static ?string $model = PatientClinicalAlert::class;
 
@@ -45,6 +50,11 @@ class ClinicalAlertResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedExclamationTriangle;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewClinicalAlerts;
+    }
 
     protected static function requiredCompanyModule(): CompanyModule
     {

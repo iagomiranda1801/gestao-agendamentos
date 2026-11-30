@@ -186,7 +186,7 @@ class CompanyPermissionService
             CompanyPermission::ManageFinancialAccounts, CompanyPermission::ManageTransfers => $role === CompanyRole::CompanyAdmin,
             CompanyPermission::ManageWhatsAppInstances, CompanyPermission::ManageWhatsAppFlows, CompanyPermission::ManageCampaigns, CompanyPermission::SendCampaigns, CompanyPermission::ManageWhatsAppContacts, CompanyPermission::ImportWhatsAppContacts, CompanyPermission::ManageAutomations => $adminOrManager,
             CompanyPermission::ViewWhatsAppConversations, CompanyPermission::TakeOverWhatsAppConversations => $role !== null,
-            CompanyPermission::ViewServiceOrders, CompanyPermission::ManageDeviceCompatibility => $role !== null && in_array(CompanyPermission::ManageServiceOrders, CompanyPermission::defaultsForRole($role), true),
+            CompanyPermission::ViewServiceOrders, CompanyPermission::ManageDeviceCompatibility => $this->allows($user, $company, CompanyPermission::ManageServiceOrders),
             CompanyPermission::ViewDashboard => $role !== null,
             CompanyPermission::ManageCompanyProfile => $adminOrManager,
             CompanyPermission::ManageIntegrations, CompanyPermission::ManageSubscription => $role === CompanyRole::CompanyAdmin,

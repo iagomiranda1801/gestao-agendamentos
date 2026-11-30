@@ -2,24 +2,7 @@
 
 namespace Tests\Feature\Company;
 
-use App\Filament\App\Pages\AssistanceConversationsPage;
-use App\Filament\App\Pages\AssistanceFlowPage;
-use App\Filament\App\Pages\CalendarPage;
-use App\Filament\App\Pages\CarWashFlowPage;
-use App\Filament\App\Pages\Dashboard;
-use App\Filament\App\Pages\DeviceCompatibilityPage;
-use App\Filament\App\Pages\SchedulingSettingsPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
-use App\Filament\App\Resources\Anamneses\AnamnesisResource;
-use App\Filament\App\Resources\Appointments\AppointmentResource;
-use App\Filament\App\Resources\Attendances\AttendanceResource;
-use App\Filament\App\Resources\ClinicalAlerts\ClinicalAlertResource;
-use App\Filament\App\Resources\ClinicalAttachments\ClinicalAttachmentResource;
-use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
-use App\Filament\App\Resources\Odontograms\OdontogramResource;
-use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
-use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
-use App\Filament\App\Resources\TreatmentPlans\TreatmentPlanResource;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Resources\Resource;
@@ -44,25 +27,7 @@ class CompanyPermissionCoverageTest extends TestCase
      *
      * @var list<class-string>
      */
-    private const PENDING_COVERAGE = [
-        AnamnesisResource::class,
-        AppointmentResource::class,
-        AttendanceResource::class,
-        ClinicalAlertResource::class,
-        ClinicalAttachmentResource::class,
-        ClinicalEntryResource::class,
-        OdontogramResource::class,
-        ScheduleBlockResource::class,
-        ServiceOrderResource::class,
-        TreatmentPlanResource::class,
-        AssistanceConversationsPage::class,
-        AssistanceFlowPage::class,
-        CalendarPage::class,
-        CarWashFlowPage::class,
-        Dashboard::class,
-        DeviceCompatibilityPage::class,
-        SchedulingSettingsPage::class,
-    ];
+    private const PENDING_COVERAGE = [];
 
     public function test_every_app_panel_resource_and_page_declares_a_permission_or_is_explicitly_listed(): void
     {
