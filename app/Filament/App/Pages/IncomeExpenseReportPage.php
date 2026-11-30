@@ -88,6 +88,8 @@ class IncomeExpenseReportPage extends Page
      */
     public function getReportProperty(): array
     {
+        abort_unless(static::canAccess(), 403);
+
         $report = $this->currentReport();
 
         return [
@@ -110,7 +112,7 @@ class IncomeExpenseReportPage extends Page
 
     public function exportExcel(): Response
     {
-        abort_unless(static::canAccess(), 403);
+        abort_unless(static::canAccess() && (new FinancialReportPolicy)->export(auth()->user()), 403);
 
         [$company, $start, $end] = $this->resolvedPeriod();
 
@@ -119,7 +121,7 @@ class IncomeExpenseReportPage extends Page
 
     public function exportPdf(): Response
     {
-        abort_unless(static::canAccess(), 403);
+        abort_unless(static::canAccess() && (new FinancialReportPolicy)->export(auth()->user()), 403);
 
         [$company, $start, $end] = $this->resolvedPeriod();
 
@@ -130,11 +132,11 @@ class IncomeExpenseReportPage extends Page
     {
         return [
             Action::make('exportExcel')
-                ->label('Exportar Excel')
+                ->label('Exportar Excel')->visible(fn (): bool => (new FinancialReportPolicy)->export(auth()->user()))
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->action(fn (): Response => $this->exportExcel()),
             Action::make('exportPdf')
-                ->label('Exportar PDF')
+                ->label('Exportar PDF')->visible(fn (): bool => (new FinancialReportPolicy)->export(auth()->user()))
                 ->icon(Heroicon::OutlinedDocumentArrowDown)
                 ->color('gray')
                 ->action(fn (): Response => $this->exportPdf()),

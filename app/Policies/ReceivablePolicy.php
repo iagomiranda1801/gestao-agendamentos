@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\Receivable;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -45,6 +46,10 @@ class ReceivablePolicy
 
     public function registerPayment(User $user, Receivable $receivable): bool
     {
+        if (! $this->financialPermission($user, $receivable->company, CompanyPermission::RegisterFinancialPayments)) {
+            return false;
+        }
+
         if (! $this->view($user, $receivable)) {
             return false;
         }

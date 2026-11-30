@@ -3,11 +3,12 @@
 namespace App\Filament\App\Resources\TeamMembers\Pages;
 
 use App\Enums\CompanyRole;
+use App\Filament\App\Resources\Pages\EditRecord;
 use App\Filament\App\Resources\TeamMembers\TeamMemberResource;
 use App\Models\Company;
+use App\Services\Company\CompanyPermissionService;
 use App\Services\Company\CompanyTeamService;
 use Filament\Facades\Filament;
-use App\Filament\App\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 
 class EditTeamMember extends EditRecord
@@ -25,8 +26,12 @@ class EditTeamMember extends EditRecord
         $role = $membership?->role;
         $data['role'] = ($role instanceof CompanyRole ? $role : CompanyRole::tryFrom((string) $role))?->value;
         $data['membership_active'] = (bool) $membership?->is_active;
-        $data['use_role_defaults'] = $membership?->permissions === null;
-        $data['permissions'] = $membership?->permissions ?? [];
+        $data['use_role_defaults'] = false;
+        $company = Filament::getTenant();
+        $access = app(CompanyPermissionService::class);
+        $data['permissions'] = $access->configuredPermissions($this->record, $company);
+        $data['agenda_scope'] = $access->agendaScope($this->record, $company);
+        $data['professional_id'] = $access->professionalId($this->record, $company);
 
         return $data;
     }

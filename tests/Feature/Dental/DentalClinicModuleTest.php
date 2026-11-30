@@ -3,6 +3,7 @@
 namespace Tests\Feature\Dental;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyProfile;
 use App\Enums\CompanyRole;
 use App\Filament\App\Resources\Anamneses\Pages\CreateAnamnesis;
@@ -140,13 +141,14 @@ class DentalClinicModuleTest extends TestCase
     public function test_company_admin_can_create_receptionist_with_default_permissions(): void
     {
         $company = $this->dentalCompany();
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
         $receptionist = app(CompanyTeamService::class)->create($company, [
             'name' => 'Secretária', 'email' => 'secretaria@example.test', 'password' => 'password123',
             'role' => CompanyRole::Receptionist->value, 'membership_active' => true, 'use_role_defaults' => true,
         ]);
 
         $this->assertTrue($receptionist->hasActiveRoleInCompany($company, CompanyRole::Receptionist));
-        $this->assertNull($company->users()->whereKey($receptionist)->first()->pivot->permissions);
+        $this->assertContains(CompanyPermission::ViewAppointments->value, $company->users()->whereKey($receptionist)->first()->pivot->permissions);
     }
 
     public function test_dentist_can_open_clinical_menu_and_receptionist_cannot(): void

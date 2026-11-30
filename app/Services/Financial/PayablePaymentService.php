@@ -3,6 +3,7 @@
 namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\PayablePaymentData;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionType;
 use App\Enums\PayablePaymentStatus;
 use App\Enums\PayableStatus;
@@ -13,6 +14,7 @@ use App\Models\Payable;
 use App\Models\PayableInstallment;
 use App\Models\PayablePayment;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,6 +33,8 @@ class PayablePaymentService
         User $user,
         PayablePaymentData $data,
     ): PayablePayment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::RegisterFinancialPayments), 403);
+
         return DB::transaction(function () use ($company, $installment, $account, $user, $data): PayablePayment {
             $lockedInstallment = PayableInstallment::query()
                 ->whereKey($installment->getKey())
@@ -137,6 +141,8 @@ class PayablePaymentService
         User $user,
         string $reason,
     ): PayablePayment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ReverseFinancialPayments), 403);
+
         return DB::transaction(function () use ($company, $payment, $user, $reason): PayablePayment {
             if (trim($reason) === '') {
                 throw ValidationException::withMessages([

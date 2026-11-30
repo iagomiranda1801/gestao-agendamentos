@@ -18,6 +18,7 @@ class CompanyUser extends Pivot
             'role' => CompanyRole::class,
             'is_active' => 'boolean',
             'permissions' => 'array',
+            'access_version' => 'integer',
         ];
     }
 }

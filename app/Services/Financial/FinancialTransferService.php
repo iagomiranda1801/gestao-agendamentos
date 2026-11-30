@@ -3,12 +3,14 @@
 namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\FinancialTransferData;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionType;
 use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\FinancialTransaction;
 use App\Models\FinancialTransfer;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -25,6 +27,8 @@ class FinancialTransferService
         User $user,
         FinancialTransferData $data,
     ): FinancialTransfer {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageFinancialSettings), 403);
+
         return DB::transaction(function () use ($company, $user, $data): FinancialTransfer {
             if ((int) $data->fromFinancialAccountId === (int) $data->toFinancialAccountId) {
                 throw ValidationException::withMessages([
@@ -117,6 +121,8 @@ class FinancialTransferService
         User $user,
         string $reason,
     ): FinancialTransfer {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageFinancialSettings), 403);
+
         return DB::transaction(function () use ($company, $transfer, $user, $reason): FinancialTransfer {
             if (trim($reason) === '') {
                 throw ValidationException::withMessages([

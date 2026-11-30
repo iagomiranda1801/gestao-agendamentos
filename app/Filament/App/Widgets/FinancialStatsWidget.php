@@ -17,6 +17,8 @@ class FinancialStatsWidget extends StatsOverviewWidget
 
     protected function getStats(): array
     {
+        abort_unless(static::canView(), 403);
+
         /** @var Company $company */
         $company = Filament::getTenant();
 

@@ -45,7 +45,7 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     public function companies(): BelongsToMany
     {
         return $this->belongsToMany(Company::class)
-            ->withPivot(['role', 'is_active', 'permissions'])
+            ->withPivot(['role', 'is_active', 'permissions', 'agenda_scope', 'access_version'])
             ->withTimestamps()
             ->using(CompanyUser::class);
     }

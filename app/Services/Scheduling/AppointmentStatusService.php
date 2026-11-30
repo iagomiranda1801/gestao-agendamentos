@@ -4,12 +4,14 @@ namespace App\Services\Scheduling;
 
 use App\Enums\AppointmentHistoryType;
 use App\Enums\AppointmentStatus;
+use App\Enums\CompanyPermission;
 use App\Events\AppointmentCancelled;
 use App\Events\AppointmentConfirmed;
 use App\Models\Appointment;
 use App\Models\AppointmentHistory;
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,10 @@ class AppointmentStatusService
 {
     public function confirm(Company $company, User $user, Appointment $appointment): Appointment
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::EditAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment): Appointment {
             app(AppointmentService::class)->ensureBelongsToCompany($company, $appointment);
 
@@ -44,6 +50,10 @@ class AppointmentStatusService
 
     public function start(Company $company, User $user, Appointment $appointment): Appointment
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::StartAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment): Appointment {
             app(AppointmentService::class)->ensureBelongsToCompany($company, $appointment);
 
@@ -67,6 +77,10 @@ class AppointmentStatusService
 
     public function cancel(Company $company, User $user, Appointment $appointment, string $reason): Appointment
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::CancelAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment, $reason): Appointment {
             app(AppointmentService::class)->ensureBelongsToCompany($company, $appointment);
 
@@ -100,6 +114,10 @@ class AppointmentStatusService
 
     public function markNoShow(Company $company, User $user, Appointment $appointment): Appointment
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::CancelAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment): Appointment {
             app(AppointmentService::class)->ensureBelongsToCompany($company, $appointment);
 

@@ -2,12 +2,15 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\Appointment;
 use App\Models\Company;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
 use App\Policies\Concerns\AuthorizesSchedulingAccess;
+use App\Services\Company\CompanyPermissionService;
 use Filament\Facades\Filament;
+use Illuminate\Database\Eloquent\Builder;
 
 class AppointmentPolicy
 {
@@ -16,10 +19,6 @@ class AppointmentPolicy
 
     public function viewAny(User $user): bool
     {
-        if ($this->userCanManageScheduling($user)) {
-            return true;
-        }
-
         $company = Filament::getTenant();
 
         return $company instanceof Company
@@ -28,26 +27,20 @@ class AppointmentPolicy
 
     public function view(User $user, Appointment $appointment): bool
     {
-        if (! $this->recordBelongsToAccessibleTenant($user, $appointment->company)) {
-            return false;
-        }
-
-        if ($this->userCanManageScheduling($user, $appointment->company)) {
-            return true;
-        }
-
-        return $this->employeeCanAccessOwnAppointment($user, $appointment);
+        return $this->recordBelongsToAccessibleTenant($user, $appointment->company)
+            && app(CompanyPermissionService::class)->canAccessProfessional($user, $appointment->company, (int) $appointment->professional_id);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageScheduling($user);
+        return $this->schedulingPermission($user, null, CompanyPermission::CreateAppointments)
+            && $this->viewAny($user);
     }
 
     public function update(User $user, Appointment $appointment): bool
     {
-        return $this->recordBelongsToAccessibleTenant($user, $appointment->company)
-            && $this->userCanManageScheduling($user, $appointment->company);
+        return $this->view($user, $appointment)
+            && $this->schedulingPermission($user, $appointment->company, CompanyPermission::EditAppointments);
     }
 
     public function delete(User $user, Appointment $appointment): bool
@@ -67,15 +60,8 @@ class AppointmentPolicy
 
     public function start(User $user, Appointment $appointment): bool
     {
-        if (! $this->recordBelongsToAccessibleTenant($user, $appointment->company)) {
-            return false;
-        }
-
-        if ($this->userCanManageScheduling($user, $appointment->company)) {
-            return true;
-        }
-
-        return $this->employeeCanAccessOwnAppointment($user, $appointment);
+        return $this->view($user, $appointment)
+            && $this->schedulingPermission($user, $appointment->company, CompanyPermission::StartAppointments);
     }
 
     public function reschedule(User $user, Appointment $appointment): bool
@@ -85,16 +71,22 @@ class AppointmentPolicy
 
     public function cancel(User $user, Appointment $appointment): bool
     {
-        return $this->update($user, $appointment);
+        return $this->view($user, $appointment)
+            && $this->schedulingPermission($user, $appointment->company, CompanyPermission::CancelAppointments);
     }
 
     public function markNoShow(User $user, Appointment $appointment): bool
     {
-        return $this->update($user, $appointment);
+        return $this->cancel($user, $appointment);
     }
 
     public function complete(User $user, Appointment $appointment): bool
     {
         return app(AttendancePolicy::class)->complete($user, $appointment);
+    }
+
+    public function scopeAccessibleToUser(Builder $query, User $user, Company $company): Builder
+    {
+        return app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company);
     }
 }

@@ -2,40 +2,29 @@
 
 namespace App\Policies\Concerns;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
+use Filament\Facades\Filament;
 
 trait AuthorizesFinancialAccess
 {
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function financialViewRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        ];
-    }
-
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function financialSettingsRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-        ];
-    }
-
     protected function userCanViewFinancialRecords(User $user, ?Company $company = null): bool
     {
-        return $this->userCanManageRecords($user, $company, ...$this->financialViewRoles());
+        return $this->financialPermission($user, $company, CompanyPermission::ViewFinancial);
     }
 
     protected function userCanManageFinancialSettings(User $user, ?Company $company = null): bool
     {
-        return $this->userCanManageRecords($user, $company, ...$this->financialSettingsRoles());
+        return $this->financialPermission($user, $company, CompanyPermission::ManageFinancialSettings);
+    }
+
+    protected function financialPermission(User $user, ?Company $company, CompanyPermission $permission): bool
+    {
+        $company ??= Filament::getTenant();
+
+        return $company instanceof Company
+            && app(CompanyPermissionService::class)->allows($user, $company, $permission);
     }
 }

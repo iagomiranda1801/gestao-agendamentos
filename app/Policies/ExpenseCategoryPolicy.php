@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\ExpenseCategory;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -25,11 +26,15 @@ class ExpenseCategoryPolicy
 
     public function create(User $user): bool
     {
-        return $this->userCanViewFinancialRecords($user);
+        return $this->financialPermission($user, null, CompanyPermission::ManageExpenseCategories);
     }
 
     public function update(User $user, ExpenseCategory $category): bool
     {
+        if (! $this->financialPermission($user, $category->company, CompanyPermission::ManageExpenseCategories)) {
+            return false;
+        }
+
         if (! $this->recordBelongsToAccessibleTenant($user, $category->company)) {
             return false;
         }

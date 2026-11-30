@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CompanyPermission;
 use App\Models\Appointment;
 use App\Models\Attendance;
 use App\Models\Company;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
 use App\Policies\Concerns\AuthorizesFinancialAccess;
 use App\Policies\Concerns\AuthorizesSchedulingAccess;
+use App\Services\Company\CompanyPermissionService;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -21,27 +23,13 @@ class AttendancePolicy
 
     public function viewAny(User $user): bool
     {
-        if ($this->userCanManageScheduling($user)) {
-            return true;
-        }
-
-        $company = Filament::getTenant();
-
-        return $company instanceof Company
-            && $this->employeeCanAccessCalendar($user, $company);
+        return (new AppointmentPolicy)->viewAny($user);
     }
 
     public function view(User $user, Attendance $attendance): bool
     {
-        if (! $this->recordBelongsToAccessibleTenant($user, $attendance->company)) {
-            return false;
-        }
-
-        if ($this->userCanManageScheduling($user, $attendance->company)) {
-            return true;
-        }
-
-        return $this->employeeCanAccessOwnAttendance($user, $attendance);
+        return $this->recordBelongsToAccessibleTenant($user, $attendance->company)
+            && app(CompanyPermissionService::class)->canAccessProfessional($user, $attendance->company, (int) $attendance->professional_id);
     }
 
     public function create(User $user): bool
@@ -74,6 +62,10 @@ class AttendancePolicy
 
     public function registerPayment(User $user, Attendance $attendance): bool
     {
+        if (! $this->financialPermission($user, $attendance->company, CompanyPermission::RegisterFinancialPayments)) {
+            return false;
+        }
+
         if (! $this->view($user, $attendance)) {
             return false;
         }
@@ -93,6 +85,11 @@ class AttendancePolicy
 
     public function complete(User $user, Appointment $appointment): bool
     {
+        if (! $this->schedulingPermission($user, $appointment->company, CompanyPermission::CompleteAppointments)
+            || ! app(CompanyPermissionService::class)->canAccessProfessional($user, $appointment->company, (int) $appointment->professional_id)) {
+            return false;
+        }
+
         if (! $this->recordBelongsToAccessibleTenant($user, $appointment->company)) {
             return false;
         }
@@ -108,26 +105,12 @@ class AttendancePolicy
             return false;
         }
 
-        if ($this->userCanManageScheduling($user, $appointment->company)) {
-            return true;
-        }
-
-        return $this->employeeCanAccessOwnAppointment($user, $appointment);
+        return true;
     }
 
     public function scopeAccessibleToUser(Builder $query, User $user, Company $company): Builder
     {
-        if ($this->userCanManageScheduling($user, $company)) {
-            return $query;
-        }
-
-        $professional = $this->linkedProfessional($user, $company);
-
-        if ($professional === null) {
-            return $query->whereRaw('1 = 0');
-        }
-
-        return $query->where('professional_id', $professional->getKey());
+        return app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company);
     }
 
     protected function employeeCanAccessOwnAttendance(User $user, Attendance $attendance): bool

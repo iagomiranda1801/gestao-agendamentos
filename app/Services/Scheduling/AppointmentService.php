@@ -6,6 +6,7 @@ use App\Enums\AppointmentFlowKind;
 use App\Enums\AppointmentHistoryType;
 use App\Enums\AppointmentOrigin;
 use App\Enums\AppointmentStatus;
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Events\AppointmentCreated;
 use App\Events\AppointmentRescheduled;
@@ -17,6 +18,7 @@ use App\Models\Professional;
 use App\Models\ScheduleBlock;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -47,6 +49,10 @@ class AppointmentService
         bool $ignoreSlotAlignment = false,
         AppointmentFlowKind $flowKind = AppointmentFlowKind::Normal,
     ): Appointment {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::CreateAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $professional->getKey()), 403);
+
         return DB::transaction(function () use ($company, $user, $client, $professional, $service, $localStart, $data, $ignoreAppointmentConflicts, $ignoreSlotAlignment, $flowKind): Appointment {
             $professional = Professional::query()->whereKey($professional->getKey())->lockForUpdate()->firstOrFail();
 
@@ -224,6 +230,11 @@ class AppointmentService
      */
     public function updateAppointment(Company $company, User $user, Appointment $appointment, array $data): Appointment
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::EditAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id)
+            && $access->canAccessProfessional($user, $company, (int) ($data['professional_id'] ?? $appointment->professional_id)), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment, $data): Appointment {
             $this->ensureBelongsToCompany($company, $appointment);
 
@@ -369,6 +380,11 @@ class AppointmentService
         CarbonImmutable $localStart,
         ?Professional $professional = null,
     ): Appointment {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::EditAppointments)
+            && $access->canAccessProfessional($user, $company, (int) $appointment->professional_id)
+            && $access->canAccessProfessional($user, $company, (int) ($professional?->getKey() ?? $appointment->professional_id)), 403);
+
         return DB::transaction(function () use ($company, $user, $appointment, $localStart, $professional): Appointment {
             $this->ensureBelongsToCompany($company, $appointment);
 
@@ -441,6 +457,8 @@ class AppointmentService
         CarbonImmutable $visibleEndUtc,
         array $filters = [],
     ): array {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ViewAppointments), 403);
+
         $query = Appointment::query()
             ->where('company_id', $company->getKey())
             ->with(['client', 'service', 'professional'])
@@ -689,27 +707,7 @@ class AppointmentService
      */
     protected function applyCalendarAuthorization(Builder $query, Company $company, User $user): void
     {
-        if ($user->is_super_admin || $user->hasActiveRoleInCompany(
-            $company,
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        )) {
-            return;
-        }
-
-        $professionalId = Professional::query()
-            ->where('company_id', $company->getKey())
-            ->where('user_id', $user->getKey())
-            ->where('is_active', true)
-            ->value('id');
-
-        if (! $professionalId) {
-            $query->whereRaw('1 = 0');
-
-            return;
-        }
-
-        $query->where('professional_id', $professionalId);
+        app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company);
     }
 
     /**
@@ -748,7 +746,7 @@ class AppointmentService
                 'client' => $appointment->client->name,
                 'service' => $appointment->service_name_snapshot,
                 'professional' => $appointment->professional->name,
-                'editable' => $appointment->canBeRescheduled(),
+                'editable' => $appointment->canBeRescheduled() && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::EditAppointments),
             ],
         ];
     }
@@ -829,31 +827,7 @@ class AppointmentService
      */
     protected function applyCalendarBlockAuthorization(Builder $query, Company $company, User $user): void
     {
-        if ($user->is_super_admin || $user->hasActiveRoleInCompany(
-            $company,
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        )) {
-            return;
-        }
-
-        $professionalId = Professional::query()
-            ->where('company_id', $company->getKey())
-            ->where('user_id', $user->getKey())
-            ->where('is_active', true)
-            ->value('id');
-
-        if (! $professionalId) {
-            $query->whereRaw('1 = 0');
-
-            return;
-        }
-
-        $query->where(function (Builder $builder) use ($professionalId): void {
-            $builder
-                ->whereNull('professional_id')
-                ->orWhere('professional_id', $professionalId);
-        });
+        app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company, true);
     }
 
     public function formWindowLabel(
@@ -956,20 +930,7 @@ class AppointmentService
 
     protected function assertCanBookException(User $user, Company $company): void
     {
-        abort_unless($user->is_active, 403);
-
-        if ($user->is_super_admin) {
-            abort_unless($user->canAccessTenant($company), 403);
-
-            return;
-        }
-
-        abort_unless($user->hasActiveRoleInCompany(
-            $company,
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-            CompanyRole::Receptionist,
-        ), 403);
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::CreateAppointments), 403);
     }
 
     protected function normalizedFitInReason(mixed $reason, AppointmentFlowKind $flowKind): ?string

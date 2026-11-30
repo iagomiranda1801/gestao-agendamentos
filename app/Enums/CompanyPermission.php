@@ -2,8 +2,29 @@
 
 namespace App\Enums;
 
+use App\Models\Company;
+use App\Services\Company\CompanyModuleService;
+
 enum CompanyPermission: string
 {
+    case ViewAppointments = 'agenda.agendamentos.visualizar';
+    case CreateAppointments = 'agenda.agendamentos.cadastrar';
+    case EditAppointments = 'agenda.agendamentos.editar';
+    case CancelAppointments = 'agenda.agendamentos.cancelar';
+    case StartAppointments = 'agenda.agendamentos.iniciar';
+    case CompleteAppointments = 'agenda.agendamentos.finalizar';
+    case ManageScheduleBlocks = 'agenda.bloqueios.gerenciar';
+    case ManageSchedulingSettings = 'agenda.configuracoes.editar';
+    case CreatePayables = 'financeiro.contas_pagar.cadastrar';
+    case EditPayables = 'financeiro.contas_pagar.editar';
+    case CancelPayables = 'financeiro.contas_pagar.cancelar';
+    case RegisterFinancialPayments = 'financeiro.pagamentos.registrar';
+    case ReverseFinancialPayments = 'financeiro.pagamentos.estornar';
+    case ManageCash = 'financeiro.caixa.operar';
+    case ManageFinancialSettings = 'financeiro.configuracoes.editar';
+    case ManageExpenseCategories = 'financeiro.categorias.editar';
+    case ViewFinancialReports = 'financeiro.relatorios.visualizar';
+    case ExportFinancialReports = 'financeiro.relatorios.exportar';
     case ManageServiceOrders = 'manage_service_orders';
     case ManagePatients = 'manage_patients';
     case ManageAppointments = 'manage_appointments';
@@ -23,7 +44,8 @@ enum CompanyPermission: string
     /** @return list<self> */
     public static function defaultsForRole(CompanyRole $role): array
     {
-        return match ($role) {
+        $legacy = match ($role) {
+            CompanyRole::Accountant => [self::ViewFinancial],
             CompanyRole::CompanyAdmin => [
                 self::ManageServiceOrders,
                 self::ManagePatients,
@@ -75,12 +97,77 @@ enum CompanyPermission: string
                 self::KitchenOrders,
             ],
         };
+
+        $agendaManagement = [self::ViewAppointments, self::CreateAppointments, self::EditAppointments,
+            self::CancelAppointments, self::StartAppointments, self::CompleteAppointments, self::ManageScheduleBlocks];
+        $financeManagement = [self::CreatePayables, self::EditPayables, self::CancelPayables,
+            self::RegisterFinancialPayments, self::ReverseFinancialPayments, self::ManageCash,
+            self::ManageExpenseCategories, self::ViewFinancialReports, self::ExportFinancialReports];
+
+        $granular = match ($role) {
+            CompanyRole::CompanyAdmin => [...$agendaManagement, ...$financeManagement, self::ManageSchedulingSettings, self::ManageFinancialSettings],
+            CompanyRole::Manager => [...$agendaManagement, ...$financeManagement],
+            CompanyRole::Receptionist => [...$agendaManagement, self::RegisterFinancialPayments, self::ReverseFinancialPayments, self::ManageCash],
+            CompanyRole::Accountant => [self::ViewFinancialReports, self::ExportFinancialReports],
+            CompanyRole::Employee, CompanyRole::Dentist => [self::ViewAppointments, self::StartAppointments, self::CompleteAppointments, self::RegisterFinancialPayments],
+        };
+
+        return [...$legacy, ...$granular];
+    }
+
+    public function module(): ?CompanyModule
+    {
+        if (str_starts_with($this->value, 'agenda.')) {
+            return CompanyModule::Scheduling;
+        }
+        if (str_starts_with($this->value, 'financeiro.') || $this === self::ViewFinancial) {
+            return CompanyModule::Finance;
+        }
+
+        return match ($this) {
+            self::ManageServiceOrders => CompanyModule::ServiceOrders,
+            self::ManageAppointments => CompanyModule::Scheduling,
+            self::ViewClinicalAlerts, self::ViewClinicalRecords, self::WriteClinicalRecords,
+            self::FinalizeClinicalRecords, self::AddClinicalAddenda, self::ManageTreatmentPlans,
+            self::ViewTreatmentPrices => CompanyModule::ClinicalRecords,
+            self::ViewOrders, self::ManageOrders, self::KitchenOrders => CompanyModule::Orders,
+            default => null,
+        };
+    }
+
+    /** @return array<string, string> */
+    public static function availableOptions(Company $company): array
+    {
+        return array_filter(self::options(), function (string $key) use ($company): bool {
+            $permission = self::from($key);
+
+            return $permission !== self::ManageAppointments
+                && ($permission->module() === null || app(CompanyModuleService::class)->hasModule($company, $permission->module()));
+        }, ARRAY_FILTER_USE_KEY);
     }
 
     /** @return array<string, string> */
     public static function options(): array
     {
         return [
+            self::ViewAppointments->value => 'Agenda · Visualizar agendamentos',
+            self::CreateAppointments->value => 'Agenda · Cadastrar agendamentos',
+            self::EditAppointments->value => 'Agenda · Editar, confirmar e reagendar',
+            self::CancelAppointments->value => 'Agenda · Cancelar e registrar faltas',
+            self::StartAppointments->value => 'Agenda · Iniciar atendimento',
+            self::CompleteAppointments->value => 'Agenda · Finalizar atendimento',
+            self::ManageScheduleBlocks->value => 'Agenda · Gerenciar bloqueios',
+            self::ManageSchedulingSettings->value => 'Agenda · Alterar configurações',
+            self::CreatePayables->value => 'Financeiro · Cadastrar contas a pagar',
+            self::EditPayables->value => 'Financeiro · Editar contas a pagar',
+            self::CancelPayables->value => 'Financeiro · Cancelar contas a pagar',
+            self::RegisterFinancialPayments->value => 'Financeiro · Registrar pagamentos',
+            self::ReverseFinancialPayments->value => 'Financeiro · Estornar pagamentos',
+            self::ManageCash->value => 'Financeiro · Abrir, fechar e ajustar caixa',
+            self::ManageFinancialSettings->value => 'Financeiro · Configurações, contas e transferências',
+            self::ManageExpenseCategories->value => 'Financeiro · Gerenciar categorias',
+            self::ViewFinancialReports->value => 'Financeiro · Visualizar relatórios',
+            self::ExportFinancialReports->value => 'Financeiro · Exportar relatórios',
             self::ManageServiceOrders->value => 'Gerenciar ordens de serviço',
             self::ManagePatients->value => 'Gerenciar pacientes',
             self::ManageAppointments->value => 'Gerenciar agendamentos',

@@ -93,7 +93,7 @@ class Company extends Model
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class)
-            ->withPivot(['role', 'is_active', 'permissions'])
+            ->withPivot(['role', 'is_active', 'permissions', 'agenda_scope', 'access_version'])
             ->withTimestamps()
             ->using(CompanyUser::class);
     }

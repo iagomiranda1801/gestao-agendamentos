@@ -12,11 +12,16 @@ use App\Filament\App\Resources\Appointments\RelationManagers\HistoriesRelationMa
 use App\Filament\App\Resources\Appointments\Schemas\AppointmentForm;
 use App\Filament\App\Resources\Appointments\Tables\AppointmentsTable;
 use App\Models\Appointment;
+use App\Models\Company;
+use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use BackedEnum;
+use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 class AppointmentResource extends Resource
@@ -42,6 +47,17 @@ class AppointmentResource extends Resource
     protected static ?int $navigationSort = 11;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $company = Filament::getTenant();
+        $user = auth()->user();
+
+        return $company instanceof Company && $user instanceof User
+            ? app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company)
+            : $query->whereRaw('1 = 0');
+    }
 
     public static function form(Schema $schema): Schema
     {

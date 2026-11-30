@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\PayablePayment;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -25,7 +26,7 @@ class PayablePaymentPolicy
 
     public function create(User $user): bool
     {
-        return $this->userCanViewFinancialRecords($user);
+        return $this->financialPermission($user, null, CompanyPermission::RegisterFinancialPayments);
     }
 
     public function update(User $user, PayablePayment $payment): bool
@@ -45,6 +46,10 @@ class PayablePaymentPolicy
 
     public function cancel(User $user, PayablePayment $payment): bool
     {
+        if (! $this->financialPermission($user, $payment->company, CompanyPermission::ReverseFinancialPayments)) {
+            return false;
+        }
+
         if (! $this->view($user, $payment)) {
             return false;
         }

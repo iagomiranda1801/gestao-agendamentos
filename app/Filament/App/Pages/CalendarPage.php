@@ -4,7 +4,7 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\CompanyModule;
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Enums\ScheduleBlockType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
@@ -17,6 +17,7 @@ use App\Models\Company;
 use App\Models\Professional;
 use App\Models\Service;
 use App\Policies\AppointmentPolicy;
+use App\Services\Company\CompanyPermissionService;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\CompanySchedulingSettingService;
 use App\Services\Scheduling\ScheduleBlockService;
@@ -85,20 +86,20 @@ class CalendarPage extends Page
         abort_unless(static::canAccess(), 403);
     }
 
-    public function canManageCalendar(): bool
+    public function canPerformCalendarAction(CompanyPermission $permission): bool
     {
         $user = auth()->user();
-        /** @var Company $company */
         $company = Filament::getTenant();
 
-        return $user !== null && (
-            $user->is_super_admin
-            || $user->hasActiveRoleInCompany(
-                $company,
-                CompanyRole::CompanyAdmin,
-                CompanyRole::Manager,
-            )
-        );
+        return $user !== null && $company instanceof Company
+            && app(CompanyPermissionService::class)->allows($user, $company, $permission);
+    }
+
+    public function canManageCalendar(): bool
+    {
+        return $this->canPerformCalendarAction(CompanyPermission::CreateAppointments)
+            || $this->canPerformCalendarAction(CompanyPermission::EditAppointments)
+            || $this->canPerformCalendarAction(CompanyPermission::ManageScheduleBlocks);
     }
 
     /**
@@ -149,7 +150,7 @@ class CalendarPage extends Page
      */
     public function createFromSelection(array $data): void
     {
-        abort_unless($this->canManageCalendar(), 403);
+        abort_unless($this->canPerformCalendarAction(CompanyPermission::CreateAppointments), 403);
 
         /** @var Company $company */
         $company = Filament::getTenant();
@@ -176,7 +177,7 @@ class CalendarPage extends Page
      */
     public function createBlockFromSelection(array $data): void
     {
-        abort_unless($this->canManageCalendar(), 403);
+        abort_unless(app(CompanyPermissionService::class)->allows(auth()->user(), Filament::getTenant(), CompanyPermission::ManageScheduleBlocks), 403);
 
         /** @var Company $company */
         $company = Filament::getTenant();
@@ -196,7 +197,7 @@ class CalendarPage extends Page
      */
     public function rescheduleFromDrag(int $appointmentId, string $start, ?int $professionalId = null): array
     {
-        abort_unless($this->canManageCalendar(), 403);
+        abort_unless($this->canPerformCalendarAction(CompanyPermission::EditAppointments), 403);
 
         /** @var Company $company */
         $company = Filament::getTenant();
@@ -252,6 +253,9 @@ class CalendarPage extends Page
             'slotMaxTime' => substr((string) $settings->calendar_end_time, 0, 8),
             'firstDay' => $settings->week_starts_on,
             'canManage' => $this->canManageCalendar(),
+            'canCreate' => $this->canPerformCalendarAction(CompanyPermission::CreateAppointments),
+            'canEdit' => $this->canPerformCalendarAction(CompanyPermission::EditAppointments),
+            'canBlock' => $this->canPerformCalendarAction(CompanyPermission::ManageScheduleBlocks),
             'slotDuration' => CompanySchedulingSettingService::slotDurationForCalendar((int) $settings->slot_interval_minutes),
         ];
     }
@@ -306,6 +310,7 @@ class CalendarPage extends Page
 
         return Professional::query()
             ->where('company_id', $company->getKey())
+            ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), $company) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
             ->active()
             ->orderBy('name')
             ->pluck('name', 'id')
@@ -337,6 +342,7 @@ class CalendarPage extends Page
 
         return [
             Action::make('createFromSelection')
+                ->visible(fn (): bool => $this->canPerformCalendarAction(CompanyPermission::CreateAppointments))
                 ->label('Novo agendamento')
                 ->icon('heroicon-o-plus')
                 ->schema([
@@ -376,6 +382,7 @@ class CalendarPage extends Page
                             if (! $serviceId) {
                                 return Professional::query()
                                     ->where('company_id', Filament::getTenant()?->getKey())
+                                    ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), Filament::getTenant()) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
                                     ->active()
                                     ->bookable()
                                     ->orderBy('name')
@@ -385,6 +392,7 @@ class CalendarPage extends Page
 
                             return Professional::query()
                                 ->where('company_id', Filament::getTenant()?->getKey())
+                                ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), Filament::getTenant()) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
                                 ->active()
                                 ->bookable()
                                 ->whereHas('services', fn ($query) => $query
@@ -440,6 +448,7 @@ class CalendarPage extends Page
                     $this->createFromSelection($data);
                 }),
             Action::make('createBlockFromSelection')
+                ->visible(fn (): bool => $this->canPerformCalendarAction(CompanyPermission::ManageScheduleBlocks))
                 ->label('Novo bloqueio')
                 ->icon('heroicon-o-no-symbol')
                 ->color('gray')
@@ -510,7 +519,7 @@ class CalendarPage extends Page
 
     public function openCreateFromSelection(string $startIso, ?string $endIso = null): void
     {
-        abort_unless($this->canManageCalendar(), 403);
+        abort_unless($this->canPerformCalendarAction(CompanyPermission::CreateAppointments), 403);
 
         /** @var Company $company */
         $company = Filament::getTenant();
@@ -524,7 +533,7 @@ class CalendarPage extends Page
 
     public function openCreateBlockFromSelection(string $startIso, ?string $endIso = null): void
     {
-        abort_unless($this->canManageCalendar(), 403);
+        abort_unless($this->canPerformCalendarAction(CompanyPermission::ManageScheduleBlocks), 403);
 
         /** @var Company $company */
         $company = Filament::getTenant();

@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources\ScheduleBlocks\Schemas;
 use App\Enums\ScheduleBlockType;
 use App\Models\Company;
 use App\Models\Professional;
+use App\Services\Company\CompanyPermissionService;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Placeholder;
@@ -37,6 +38,7 @@ class ScheduleBlockForm
                             ->label('Profissional')
                             ->options(fn (): array => self::professionalOptions())
                             ->searchable()
+                            ->required(fn (): bool => app(CompanyPermissionService::class)->agendaScope(auth()->user(), Filament::getTenant()) === 'own')
                             ->nullable()
                             ->native(false)
                             ->live(),
@@ -88,6 +90,7 @@ class ScheduleBlockForm
 
         return Professional::query()
             ->where('company_id', $company->getKey())
+            ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), $company) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
             ->active()
             ->orderBy('name')
             ->pluck('name', 'id')

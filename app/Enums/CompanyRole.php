@@ -11,11 +11,13 @@ enum CompanyRole: string
     case Employee = 'employee';
     case Receptionist = 'receptionist';
     case Dentist = 'dentist';
+    case Accountant = 'accountant';
 
     public function label(?Company $company = null): string
     {
         return match ($this) {
             self::CompanyAdmin => 'Administrador',
+            self::Accountant => 'Contador',
             self::Manager => 'Gerente',
             self::Employee => $company instanceof Company && $company->isTattooStudio() ? 'Tatuador / colaborador' : 'Colaborador',
             self::Receptionist => 'Recepção / Secretária',

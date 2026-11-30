@@ -4,6 +4,7 @@ namespace App\Services\Financial;
 
 use App\Enums\CashAdjustmentType;
 use App\Enums\CashSessionStatus;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionType;
 use App\Enums\PaymentMethod;
 use App\Models\CashRegister;
@@ -12,6 +13,7 @@ use App\Models\CashSessionAdjustment;
 use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\DecimalMoney;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +33,8 @@ class CashSessionService
         string $countedAmount,
         ?string $notes = null,
     ): CashSession {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageCash), 403);
+
         return DB::transaction(function () use ($company, $cashRegister, $user, $countedAmount, $notes): CashSession {
             $this->ensureRegisterBelongsToCompany($company, $cashRegister);
 
@@ -82,6 +86,8 @@ class CashSessionService
         string $countedAmount,
         ?string $notes = null,
     ): CashSession {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageCash), 403);
+
         return DB::transaction(function () use ($company, $session, $user, $countedAmount, $notes): CashSession {
             $lockedSession = CashSession::query()
                 ->whereKey($session->getKey())
@@ -127,6 +133,8 @@ class CashSessionService
         string $amount,
         string $reason,
     ): CashSessionAdjustment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageCash), 403);
+
         return $this->recordAdjustment(
             $company,
             $session,
@@ -144,6 +152,8 @@ class CashSessionService
         string $amount,
         string $reason,
     ): CashSessionAdjustment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageCash), 403);
+
         return $this->recordAdjustment(
             $company,
             $session,

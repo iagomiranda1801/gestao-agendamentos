@@ -4,6 +4,7 @@ namespace App\Services\Dashboard;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\PayableStatus;
 use App\Enums\ReceivableStatus;
 use App\Enums\SaleStatus;
@@ -16,6 +17,7 @@ use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Attendances\AttendanceResource;
 use App\Filament\App\Resources\Clients\ClientResource;
 use App\Filament\App\Resources\Payables\PayableResource;
+use App\Filament\App\Resources\Products\ProductResource;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Filament\App\Resources\Receivables\ReceivableResource;
 use App\Filament\App\Resources\Sales\SaleResource;
@@ -27,7 +29,9 @@ use App\Models\Product;
 use App\Models\Receivable;
 use App\Models\Sale;
 use App\Models\StockDocument;
+use App\Policies\AppointmentPolicy;
 use App\Services\Company\CompanyModuleService;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use Carbon\CarbonImmutable;
@@ -45,8 +49,15 @@ class OperationalDashboardAggregator
     public function aggregate(Company $company): array
     {
         $modules = collect($this->moduleService->enabledModules($company))
+            ->filter(fn (CompanyModule $module): bool => match ($module) {
+                CompanyModule::Scheduling => auth()->user() !== null && (new AppointmentPolicy)->viewAny(auth()->user()),
+                CompanyModule::Finance => auth()->user() !== null && app(CompanyPermissionService::class)->allows(auth()->user(), $company, CompanyPermission::ViewFinancial),
+                CompanyModule::Sales => SaleResource::canViewAny(),
+                CompanyModule::Stock => ProductResource::canViewAny(),
+                default => false,
+            })
             ->map(fn (CompanyModule $module): string => $module->value)
-            ->all();
+            ->values()->all();
 
         $localToday = CompanyDateTime::nowLocal($company)->startOfDay();
         $todayStart = CarbonImmutable::parse($localToday)->utc();
@@ -72,15 +83,15 @@ class OperationalDashboardAggregator
      */
     protected function quickActions(Company $company, array $modules): array
     {
-        $actions = [
+        $actions = ClientResource::canCreate() ? [
             [
                 'label' => 'Novo '.CompanyTerminology::client($company, capitalized: false),
                 'description' => 'Cadastre uma pessoa',
                 'url' => ClientResource::getUrl('create'),
             ],
-        ];
+        ] : [];
 
-        if ($this->has($modules, CompanyModule::Scheduling)) {
+        if ($this->has($modules, CompanyModule::Scheduling) && AppointmentResource::canCreate()) {
             array_unshift($actions, [
                 'label' => 'Novo agendamento',
                 'description' => 'Reserve um horário',
@@ -88,7 +99,7 @@ class OperationalDashboardAggregator
             ]);
         }
 
-        if ($this->has($modules, CompanyModule::Sales)) {
+        if ($this->has($modules, CompanyModule::Sales) && PointOfSalePage::canAccess()) {
             $actions[] = [
                 'label' => 'Nova venda',
                 'description' => 'Abra o atendimento no PDV',
@@ -115,6 +126,7 @@ class OperationalDashboardAggregator
 
         if ($this->has($modules, CompanyModule::Scheduling)) {
             $todayAppointments = Appointment::query()
+                ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
                 ->where('company_id', $company->getKey())
                 ->where('start_at', '>=', $todayStart)
                 ->where('start_at', '<', $todayEnd)
@@ -123,6 +135,7 @@ class OperationalDashboardAggregator
             $cards[] = $this->card('Agenda hoje', (string) $todayAppointments, 'Agendamentos no dia', 'primary', CalendarPage::getUrl());
 
             $completedToday = Attendance::query()
+                ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
                 ->where('company_id', $company->getKey())
                 ->where('completed_at', '>=', $todayStart)
                 ->where('completed_at', '<', $todayEnd)
@@ -196,6 +209,7 @@ class OperationalDashboardAggregator
 
         if ($this->has($modules, CompanyModule::Scheduling)) {
             $pendingAppointments = Appointment::query()
+                ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
                 ->where('company_id', $company->getKey())
                 ->where('status', AppointmentStatus::Pending->value)
                 ->where('start_at', '>=', $todayStart)
@@ -258,6 +272,7 @@ class OperationalDashboardAggregator
         }
 
         return Appointment::query()
+            ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
             ->where('company_id', $company->getKey())
             ->where('start_at', '>=', $todayStart)
             ->where('start_at', '<', $todayEnd)

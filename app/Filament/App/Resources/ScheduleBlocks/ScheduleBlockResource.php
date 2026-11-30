@@ -9,12 +9,17 @@ use App\Filament\App\Resources\ScheduleBlocks\Pages\EditScheduleBlock;
 use App\Filament\App\Resources\ScheduleBlocks\Pages\ListScheduleBlocks;
 use App\Filament\App\Resources\ScheduleBlocks\Schemas\ScheduleBlockForm;
 use App\Filament\App\Resources\ScheduleBlocks\Tables\ScheduleBlocksTable;
+use App\Models\Company;
 use App\Models\ScheduleBlock;
+use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use BackedEnum;
+use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 class ScheduleBlockResource extends Resource
@@ -40,6 +45,17 @@ class ScheduleBlockResource extends Resource
     protected static ?int $navigationSort = 12;
 
     protected static ?string $tenantOwnershipRelationshipName = 'company';
+
+    public static function getEloquentQuery(): Builder
+    {
+        $query = parent::getEloquentQuery();
+        $company = Filament::getTenant();
+        $user = auth()->user();
+
+        return $company instanceof Company && $user instanceof User
+            ? app(CompanyPermissionService::class)->scopeAgenda($query, $user, $company, true)
+            : $query->whereRaw('1 = 0');
+    }
 
     public static function form(Schema $schema): Schema
     {

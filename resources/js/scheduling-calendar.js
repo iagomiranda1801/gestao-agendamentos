@@ -18,8 +18,8 @@ window.initSchedulingCalendar = function initSchedulingCalendar({ element, wire,
         height: 'auto',
         expandRows: true,
         nowIndicator: true,
-        selectable: config.canManage,
-        editable: config.canManage,
+        selectable: config.canCreate || config.canBlock,
+        editable: config.canEdit,
         eventDurationEditable: false,
         initialView: config.initialView ?? 'timeGridWeek',
         slotMinTime: config.slotMinTime ?? '07:00:00',
@@ -47,7 +47,7 @@ window.initSchedulingCalendar = function initSchedulingCalendar({ element, wire,
             }
         },
         select: (info) => {
-            if (!config.canManage) {
+            if (!(info.jsEvent?.shiftKey ? config.canBlock : config.canCreate)) {
                 calendar.unselect();
 
                 return;
@@ -73,7 +73,7 @@ window.initSchedulingCalendar = function initSchedulingCalendar({ element, wire,
             }
         },
         eventDrop: async (info) => {
-            if (!config.canManage || !info.event.extendedProps?.editable) {
+            if (!config.canEdit || !info.event.extendedProps?.editable) {
                 info.revert();
 
                 return;

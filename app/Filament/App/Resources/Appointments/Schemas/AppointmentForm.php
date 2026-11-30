@@ -47,8 +47,9 @@ class AppointmentForm
                                 ->relationship(
                                     'client',
                                     'name',
-                                    fn (Builder $query): Builder => $query
+                                    fn (Builder $query, ?Appointment $record): Builder => $query
                                         ->where('company_id', Filament::getTenant()?->getKey())
+                                        ->when($readOnly, fn ($query) => $query->whereKey($record?->client_id))
                                         ->active(),
                                 )
                                 ->searchable(['name', 'phone', 'phone_normalized', 'email'])
@@ -422,6 +423,7 @@ class AppointmentForm
 
         return Professional::query()
             ->where('company_id', $company->getKey())
+            ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), $company) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
             ->active()
             ->bookable()
             ->whereHas('services', fn (Builder $query): Builder => $query
@@ -442,6 +444,7 @@ class AppointmentForm
 
         return Professional::query()
             ->where('company_id', $company->getKey())
+            ->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), $company) === 'own', fn ($query) => $query->where('user_id', auth()->id()))
             ->active()
             ->bookable()
             ->orderBy('name')

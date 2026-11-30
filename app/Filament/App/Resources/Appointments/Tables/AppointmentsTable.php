@@ -7,6 +7,7 @@ use App\Enums\AppointmentOrigin;
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Company;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use Filament\Actions\EditAction;
@@ -127,10 +128,7 @@ class AppointmentsTable
                         ->where('start_at', '<=', now()->addDays(7))),
                 SelectFilter::make('professional_id')
                     ->label(CompanyTerminology::professional())
-                    ->relationship('professional', 'name', fn (Builder $query): Builder => $query->where(
-                        'company_id',
-                        Filament::getTenant()?->getKey(),
-                    )),
+                    ->relationship('professional', 'name', fn (Builder $query): Builder => $query->where('company_id', Filament::getTenant()?->getKey())->when(app(CompanyPermissionService::class)->agendaScope(auth()->user(), Filament::getTenant()) === 'own', fn ($query) => $query->where('user_id', auth()->id()))),
                 SelectFilter::make('service_id')
                     ->label('Serviço')
                     ->relationship('service', 'name', fn (Builder $query): Builder => $query->where(
@@ -152,10 +150,7 @@ class AppointmentsTable
                     ->query(fn (Builder $query): Builder => $query->where('origin', AppointmentOrigin::Online)),
                 SelectFilter::make('client_id')
                     ->label(CompanyTerminology::client())
-                    ->relationship('client', 'name', fn (Builder $query): Builder => $query->where(
-                        'company_id',
-                        Filament::getTenant()?->getKey(),
-                    ))
+                    ->relationship('client', 'name', fn (Builder $query): Builder => $query->where('company_id', Filament::getTenant()?->getKey())->whereIn('id', app(CompanyPermissionService::class)->scopeAgenda(Appointment::query(), auth()->user(), Filament::getTenant())->select('client_id')))
                     ->searchable(),
             ])
             ->defaultSort('start_at')

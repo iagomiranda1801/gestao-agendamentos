@@ -2,9 +2,11 @@
 
 namespace App\Services\Scheduling;
 
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\ScheduleBlock;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +19,10 @@ class ScheduleBlockService
      */
     public function create(Company $company, User $user, array $data): ScheduleBlock
     {
+        $access = app(CompanyPermissionService::class);
+        abort_unless($access->allows($user, $company, CompanyPermission::ManageScheduleBlocks)
+            && $access->canAccessProfessional($user, $company, isset($data['professional_id']) ? (int) $data['professional_id'] : null), 403);
+
         return DB::transaction(function () use ($company, $user, $data): ScheduleBlock {
             $payload = $this->preparePayload($company, $data);
             $this->validatePayload($company, $payload);
@@ -35,6 +41,14 @@ class ScheduleBlockService
      */
     public function update(Company $company, ScheduleBlock $block, array $data): ScheduleBlock
     {
+        $actor = auth()->user();
+        if ($actor instanceof User) {
+            $access = app(CompanyPermissionService::class);
+            abort_unless($access->allows($actor, $company, CompanyPermission::ManageScheduleBlocks)
+                && $access->canAccessProfessional($actor, $company, $block->professional_id === null ? null : (int) $block->professional_id)
+                && $access->canAccessProfessional($actor, $company, isset($data['professional_id']) ? (int) $data['professional_id'] : null), 403);
+        }
+
         return DB::transaction(function () use ($company, $block, $data): ScheduleBlock {
             $this->ensureBelongsToCompany($company, $block);
 
@@ -50,6 +64,12 @@ class ScheduleBlockService
 
     public function changeStatus(Company $company, ScheduleBlock $block, bool $isActive): ScheduleBlock
     {
+        $actor = auth()->user();
+        if ($actor instanceof User) {
+            $access = app(CompanyPermissionService::class);
+            abort_unless($access->allows($actor, $company, CompanyPermission::ManageScheduleBlocks)
+                && $access->canAccessProfessional($actor, $company, $block->professional_id === null ? null : (int) $block->professional_id), 403);
+        }
         $this->ensureBelongsToCompany($company, $block);
         $block->update(['is_active' => $isActive]);
 

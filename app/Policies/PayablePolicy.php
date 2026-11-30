@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Enums\PayableStatus;
 use App\Models\Payable;
 use App\Models\User;
@@ -26,11 +27,15 @@ class PayablePolicy
 
     public function create(User $user): bool
     {
-        return $this->userCanViewFinancialRecords($user);
+        return $this->financialPermission($user, null, CompanyPermission::CreatePayables);
     }
 
     public function update(User $user, Payable $payable): bool
     {
+        if (! $this->financialPermission($user, $payable->company, CompanyPermission::EditPayables)) {
+            return false;
+        }
+
         return $this->view($user, $payable) && $payable->isDraft();
     }
 
@@ -46,11 +51,19 @@ class PayablePolicy
 
     public function launch(User $user, Payable $payable): bool
     {
+        if (! $this->financialPermission($user, $payable->company, CompanyPermission::CreatePayables)) {
+            return false;
+        }
+
         return $this->view($user, $payable) && $payable->isDraft();
     }
 
     public function cancel(User $user, Payable $payable): bool
     {
+        if (! $this->financialPermission($user, $payable->company, CompanyPermission::CancelPayables)) {
+            return false;
+        }
+
         return $this->view($user, $payable)
             && $payable->origin->value === 'manual'
             && $payable->status !== PayableStatus::Cancelled;
@@ -58,6 +71,10 @@ class PayablePolicy
 
     public function registerPayment(User $user, Payable $payable): bool
     {
+        if (! $this->financialPermission($user, $payable->company, CompanyPermission::RegisterFinancialPayments)) {
+            return false;
+        }
+
         if (! $this->view($user, $payable)) {
             return false;
         }

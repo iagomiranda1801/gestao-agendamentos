@@ -23,6 +23,7 @@ use App\Services\Financial\CompanyFinancialSettingService;
 use App\Services\Financial\PayableService;
 use App\Services\Financial\ReceivableService;
 use App\Services\Scheduling\AppointmentService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\TestCase;
@@ -218,15 +219,15 @@ class FinancialResourceAuthorizationTest extends TestCase
             ->assertActionVisible('complete');
     }
 
-    public function test_complete_action_is_hidden_for_employee_on_other_professional_appointment(): void
+    public function test_employee_cannot_open_other_professional_appointment(): void
     {
         $employee = $this->createEmployeeWithProfessional();
         $appointment = $this->createCompletableAppointment(AppointmentStatus::Confirmed);
 
         $this->authenticateForAppTenant($employee, $this->company);
 
-        Livewire::test(ViewAppointment::class, ['record' => $appointment->getKey()])
-            ->assertForbidden();
+        $this->expectException(ModelNotFoundException::class);
+        Livewire::test(ViewAppointment::class, ['record' => $appointment->getKey()]);
     }
 
     protected function createEmployeeWithProfessional(): User

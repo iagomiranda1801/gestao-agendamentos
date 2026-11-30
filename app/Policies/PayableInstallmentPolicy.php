@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Enums\PayableStatus;
 use App\Models\PayableInstallment;
 use App\Models\User;
@@ -46,6 +47,10 @@ class PayableInstallmentPolicy
 
     public function registerPayment(User $user, PayableInstallment $installment): bool
     {
+        if (! $this->financialPermission($user, $installment->company, CompanyPermission::RegisterFinancialPayments)) {
+            return false;
+        }
+
         if (! $this->view($user, $installment)) {
             return false;
         }

@@ -3,6 +3,7 @@
 namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\PaymentData;
+use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReceivableStatus;
@@ -14,6 +15,7 @@ use App\Models\Payment;
 use App\Models\Receivable;
 use App\Models\Sale;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -164,6 +166,8 @@ class ReceivableService
         PaymentData $data,
         User $user,
     ): Payment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::RegisterFinancialPayments), 403);
+
         return DB::transaction(function () use ($company, $receivable, $data, $user): Payment {
             $lockedReceivable = $this->lockReceivable($receivable);
             $this->ensureReceivableBelongsToCompany($company, $lockedReceivable);
@@ -408,6 +412,8 @@ class ReceivableService
         User $user,
         ?string $reason = null,
     ): Payment {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ReverseFinancialPayments), 403);
+
         return DB::transaction(function () use ($company, $payment, $user, $reason): Payment {
             $lockedPayment = Payment::query()
                 ->whereKey($payment->getKey())

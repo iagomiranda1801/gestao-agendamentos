@@ -66,6 +66,8 @@ class ExpenseByCategoryReportPage extends Page
 
     public function getExpenseRowsProperty(): Collection
     {
+        abort_unless(static::canAccess(), 403);
+
         /** @var Company $company */
         $company = Filament::getTenant();
 

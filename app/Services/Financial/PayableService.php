@@ -3,6 +3,7 @@
 namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\PayablePaymentData;
+use App\Enums\CompanyPermission;
 use App\Enums\ExpenseCategoryType;
 use App\Enums\PayableOrigin;
 use App\Enums\PayableStatus;
@@ -18,6 +19,7 @@ use App\Models\RecurringExpenseTemplate;
 use App\Models\StockDocument;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +39,10 @@ class PayableService
         ?User $user = null,
         ?Supplier $supplier = null,
     ): Payable {
+        if ($user !== null) {
+            abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::CreatePayables), 403);
+        }
+
         return DB::transaction(function () use ($company, $category, $data, $user, $supplier): Payable {
             $this->ensureCategoryBelongsToCompany($company, $category);
 
@@ -185,6 +191,8 @@ class PayableService
         User $user,
         ?string $reason = null,
     ): Payable {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::CancelPayables), 403);
+
         return DB::transaction(function () use ($company, $payable, $user, $reason): Payable {
             $locked = $this->lockPayable($payable);
             $this->ensurePayableBelongsToCompany($company, $locked);
@@ -226,6 +234,8 @@ class PayableService
         User $user,
         string $reason,
     ): Payable {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::CancelPayables), 403);
+
         return DB::transaction(function () use ($company, $payable, $user, $reason): Payable {
             $locked = $this->lockPayable($payable);
             $this->ensurePayableBelongsToCompany($company, $locked);
@@ -451,6 +461,8 @@ class PayableService
         ?Supplier $supplier = null,
         ?FinancialAccount $account = null,
     ): Payable {
+        abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::CreatePayables), 403);
+
         return DB::transaction(function () use ($company, $category, $data, $user, $supplier, $account): Payable {
             $paidNow = (bool) ($data['paid_now'] ?? false);
             $totalAmount = (string) $data['total_amount'];
