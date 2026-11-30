@@ -3,8 +3,10 @@
 namespace App\Filament\App\Resources\OnlineMenus;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\ProductType;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\OnlineMenus\Pages\CreateOnlineMenuItem;
 use App\Filament\App\Resources\OnlineMenus\Pages\EditOnlineMenuItem;
 use App\Filament\App\Resources\OnlineMenus\Pages\ListOnlineMenuItems;
@@ -17,11 +19,35 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
 class OnlineMenuResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageOnlineMenu;
+    }
+
+    public static function canViewAny(): bool
+    {
+        return static::tenantHasRequiredModule() && static::tenantAllowsRequiredPermission();
+    }
+
+    public static function canCreate(): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return static::canViewAny();
+    }
 
     protected static ?string $model = Product::class;
 

@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\MenuCategories;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\MenuCategories\Pages\CreateMenuCategory;
 use App\Filament\App\Resources\MenuCategories\Pages\EditMenuCategory;
 use App\Filament\App\Resources\MenuCategories\Pages\ListMenuCategories;
@@ -21,6 +23,14 @@ use UnitEnum;
 class MenuCategoryResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageMenuCategories;
+    }
 
     protected static ?string $model = MenuCategory::class;
 

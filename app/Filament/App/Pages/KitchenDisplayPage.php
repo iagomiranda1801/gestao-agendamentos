@@ -3,13 +3,15 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\OrderFulfillment;
 use App\Enums\OrderStatus;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Models\Order;
-use App\Policies\OrderPolicy;
 use App\Services\Orders\OrderService;
+use App\Support\CurrentCompanyAccess;
 use App\Support\Segment;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -25,6 +27,7 @@ use UnitEnum;
 class KitchenDisplayPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'cozinha';
 
@@ -57,15 +60,19 @@ class KitchenDisplayPage extends Page
      */
     protected ?Collection $activeKitchenOrdersCache = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::KitchenOrders;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new OrderPolicy)->viewKitchen($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::KitchenOrders)
+            || CurrentCompanyAccess::allows(CompanyPermission::OperateFloor);
     }
 
     public function boot(): void

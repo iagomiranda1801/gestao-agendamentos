@@ -3,18 +3,20 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\PaymentMethod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Resources\DiningTables\DiningTableResource;
 use App\Filament\Concerns\NotifiesValidationErrors;
 use App\Models\Company;
 use App\Models\DiningTable;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Policies\OrderPolicy;
 use App\Services\Orders\DiningTableService;
 use App\Services\Orders\FloorOrderService;
 use App\Services\Orders\OrderCatalogService;
+use App\Support\CurrentCompanyAccess;
 use App\Support\Money;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -31,6 +33,7 @@ class FloorServicePage extends Page
 {
     use NotifiesValidationErrors;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'comandas';
 
@@ -81,15 +84,18 @@ class FloorServicePage extends Page
 
     public const AREA_NONE = '__sem_area';
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::OperateFloor;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new OrderPolicy)->operateFloor($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::OperateFloor);
     }
 
     public function boot(): void

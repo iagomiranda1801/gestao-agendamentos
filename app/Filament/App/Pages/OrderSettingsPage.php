@@ -3,10 +3,12 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
-use App\Policies\CompanyOrderSettingPolicy;
 use App\Services\Orders\CompanyOrderSettingService;
+use App\Support\CurrentCompanyAccess;
 use App\Support\Segment;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -30,6 +32,7 @@ use UnitEnum;
 class OrderSettingsPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'configuracoes-pedidos';
 
@@ -48,15 +51,18 @@ class OrderSettingsPage extends Page
      */
     public ?array $data = [];
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageOrderSettings;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new CompanyOrderSettingPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ManageOrderSettings);
     }
 
     public function mount(): void

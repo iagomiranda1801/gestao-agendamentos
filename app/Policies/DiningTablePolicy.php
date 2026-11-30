@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\DiningTable;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -14,18 +15,18 @@ class DiningTablePolicy
 
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageOrders($user);
+        return $this->allowsOrderPermission($user, CompanyPermission::ManageDiningTables);
     }
 
     public function view(User $user, DiningTable $table): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $table->company)
-            && $this->userCanManageOrders($user, $table->company);
+            && $this->allowsOrderPermission($user, CompanyPermission::ManageDiningTables, $table->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageOrders($user);
+        return $this->allowsOrderPermission($user, CompanyPermission::ManageDiningTables);
     }
 
     public function update(User $user, DiningTable $table): bool

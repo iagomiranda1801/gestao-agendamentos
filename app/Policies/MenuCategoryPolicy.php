@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\MenuCategory;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -14,18 +15,18 @@ class MenuCategoryPolicy
 
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageOrders($user);
+        return $this->allowsOrderPermission($user, CompanyPermission::ManageMenuCategories);
     }
 
     public function view(User $user, MenuCategory $category): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $category->company)
-            && $this->userCanManageOrders($user, $category->company);
+            && $this->allowsOrderPermission($user, CompanyPermission::ManageMenuCategories, $category->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageOrders($user);
+        return $this->allowsOrderPermission($user, CompanyPermission::ManageMenuCategories);
     }
 
     public function update(User $user, MenuCategory $category): bool

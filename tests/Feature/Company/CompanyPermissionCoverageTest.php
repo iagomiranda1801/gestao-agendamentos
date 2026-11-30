@@ -14,12 +14,9 @@ use App\Filament\App\Pages\ExpenseByCategoryReportPage;
 use App\Filament\App\Pages\FinancialDashboard;
 use App\Filament\App\Pages\FinancialOverviewPage;
 use App\Filament\App\Pages\FinancialSettingsPage;
-use App\Filament\App\Pages\FloorServicePage;
 use App\Filament\App\Pages\IncomeExpenseReportPage;
-use App\Filament\App\Pages\KitchenDisplayPage;
 use App\Filament\App\Pages\LapsedClientsPage;
 use App\Filament\App\Pages\ManagerialDrePage;
-use App\Filament\App\Pages\OrderSettingsPage;
 use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Pages\SchedulingSettingsPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
@@ -30,14 +27,10 @@ use App\Filament\App\Resources\Attendances\AttendanceResource;
 use App\Filament\App\Resources\ClinicalAlerts\ClinicalAlertResource;
 use App\Filament\App\Resources\ClinicalAttachments\ClinicalAttachmentResource;
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
-use App\Filament\App\Resources\DiningTables\DiningTableResource;
 use App\Filament\App\Resources\ExpenseCategories\ExpenseCategoryResource;
 use App\Filament\App\Resources\FinancialAccounts\FinancialAccountResource;
 use App\Filament\App\Resources\FinancialTransactions\FinancialTransactionResource;
-use App\Filament\App\Resources\MenuCategories\MenuCategoryResource;
 use App\Filament\App\Resources\Odontograms\OdontogramResource;
-use App\Filament\App\Resources\OnlineMenus\OnlineMenuResource;
-use App\Filament\App\Resources\Orders\OrderResource;
 use App\Filament\App\Resources\Payables\PayableResource;
 use App\Filament\App\Resources\Receivables\ReceivableResource;
 use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
@@ -81,14 +74,10 @@ class CompanyPermissionCoverageTest extends TestCase
         ClinicalAlertResource::class,
         ClinicalAttachmentResource::class,
         ClinicalEntryResource::class,
-        DiningTableResource::class,
         ExpenseCategoryResource::class,
         FinancialAccountResource::class,
         FinancialTransactionResource::class,
-        MenuCategoryResource::class,
         OdontogramResource::class,
-        OnlineMenuResource::class,
-        OrderResource::class,
         PayableResource::class,
         ReceivableResource::class,
         ScheduleBlockResource::class,
@@ -113,12 +102,9 @@ class CompanyPermissionCoverageTest extends TestCase
         FinancialDashboard::class,
         FinancialOverviewPage::class,
         FinancialSettingsPage::class,
-        FloorServicePage::class,
         IncomeExpenseReportPage::class,
-        KitchenDisplayPage::class,
         LapsedClientsPage::class,
         ManagerialDrePage::class,
-        OrderSettingsPage::class,
         RegisterExpensePage::class,
         SchedulingSettingsPage::class,
         WhatsAppAutomationsPage::class,

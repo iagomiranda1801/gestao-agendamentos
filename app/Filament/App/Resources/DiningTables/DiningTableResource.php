@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\DiningTables;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\DiningTables\Pages\CreateDiningTable;
 use App\Filament\App\Resources\DiningTables\Pages\EditDiningTable;
 use App\Filament\App\Resources\DiningTables\Pages\ListDiningTables;
@@ -21,6 +23,14 @@ use UnitEnum;
 class DiningTableResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageDiningTables;
+    }
 
     protected static ?string $model = DiningTable::class;
 
