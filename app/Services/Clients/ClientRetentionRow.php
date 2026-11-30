@@ -23,4 +23,18 @@ final readonly class ClientRetentionRow
         public ClientRetentionBand $band,
         public float $priority,
     ) {}
+
+    /** @return array<string, bool|float|int|string|null> */
+    public function toArray(): array
+    {
+        return [...get_object_vars($this), 'band' => $this->band->value];
+    }
+
+    /** @param array<string, bool|float|int|string|null> $data */
+    public static function fromArray(array $data): self
+    {
+        $data['band'] = ClientRetentionBand::from($data['band']);
+
+        return new self(...$data);
+    }
 }

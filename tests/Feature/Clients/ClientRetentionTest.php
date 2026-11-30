@@ -16,6 +16,7 @@ use App\Models\WhatsAppAutomationSend;
 use App\Services\Clients\ClientRetentionService;
 use App\Services\WhatsApp\Automations\WhatsAppAutomationService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\TestCase;
@@ -61,6 +62,42 @@ class ClientRetentionTest extends TestCase
     protected function service(): ClientRetentionService
     {
         return app(ClientRetentionService::class);
+    }
+
+    public function test_retention_survives_database_cache_with_class_deserialization_disabled(): void
+    {
+        config(['cache.default' => 'database', 'cache.serializable_classes' => false]);
+        $setup = $this->createBookableSetup();
+        $company = $setup['company'];
+        $this->visits($setup, $setup['client'], [105, 75, 45]);
+
+        $fresh = $this->service()->lapsed($company);
+        $cached = $this->service()->lapsed($company);
+
+        $this->assertCount(1, $cached);
+        $this->assertEquals($fresh->all(), $cached->all());
+        $this->assertSame(1, $this->service()->summary($company)['bands']['late']);
+        $this->assertSame([$setup['client']->getKey()], $this->service()->lapsedClientIds($company));
+
+        $this->service()->setMinDays($company, 60);
+        $this->assertEmpty($this->service()->lapsed($company));
+    }
+
+    public function test_lapsed_page_ignores_legacy_object_cache_and_opens_with_warm_database_cache(): void
+    {
+        config(['cache.default' => 'database', 'cache.serializable_classes' => false]);
+        $setup = $this->createBookableSetup();
+        $company = $setup['company'];
+        $this->visits($setup, $setup['client'], [50]);
+        Cache::put('client-retention:'.$company->getKey(), $this->service()->lapsed($company)->all(), 300);
+        $this->service()->forget($company);
+        $this->assertInstanceOf(\__PHP_Incomplete_Class::class, Cache::get('client-retention:'.$company->getKey())[0]);
+        $this->authenticateForAppTenant($setup['admin'], $company);
+
+        $url = LapsedClientsPage::getUrl(['tenant' => $company]);
+        $this->get($url)->assertOk();
+        $this->get($url)->assertOk()->assertSee($setup['client']->name);
+        $this->get(Dashboard::getUrl(['tenant' => $company]))->assertOk();
     }
 
     public function test_rhythm_is_average_interval_between_visits(): void
@@ -213,6 +250,10 @@ class ClientRetentionTest extends TestCase
 
         $this->authenticateForAppTenant($setup['admin'], $setup['company']);
 
+        $this->get(LapsedClientsPage::getUrl(['tenant' => $setup['company']]))
+            ->assertOk()
+            ->assertSee('Clientes pra reconquistar');
+
         Livewire::test(LapsedClientsPage::class)
             ->assertSuccessful()
             ->assertCanSeeTableRecords([$setup['client']])
@@ -234,6 +275,35 @@ class ClientRetentionTest extends TestCase
             ->filterTable('band', ClientRetentionBand::Lost->value)
             ->assertCanSeeTableRecords([$lost])
             ->assertCanNotSeeTableRecords([$late]);
+    }
+
+    public function test_admin_can_open_empty_lapsed_list(): void
+    {
+        $setup = $this->createBookableSetup();
+        $this->authenticateForAppTenant($setup['admin'], $setup['company']);
+
+        $this->get(LapsedClientsPage::getUrl(['tenant' => $setup['company']]))
+            ->assertOk()
+            ->assertSee('Nenhum cliente sumido');
+    }
+
+    public function test_lapsed_list_uses_band_from_url(): void
+    {
+        $setup = $this->createBookableSetup();
+        $this->visits($setup, $setup['client'], [25]);
+        $lost = Client::factory()->forCompany($setup['company'])->active()->create();
+        $this->visits($setup, $lost, [120]);
+        $this->authenticateForAppTenant($setup['admin'], $setup['company']);
+
+        $this->get(LapsedClientsPage::getUrl([
+            'tenant' => $setup['company'],
+            'faixa' => ClientRetentionBand::Lost->value,
+        ]))->assertOk();
+
+        Livewire::withQueryParams(['faixa' => ClientRetentionBand::Lost->value])
+            ->test(LapsedClientsPage::class)
+            ->assertCanSeeTableRecords([$lost])
+            ->assertCanNotSeeTableRecords([$setup['client']]);
     }
 
     public function test_employee_cannot_open_lapsed_list(): void

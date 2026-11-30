@@ -66,8 +66,10 @@ class ClientRetentionService
         return collect(Cache::remember(
             $this->cacheKey($company),
             self::CACHE_SECONDS,
-            fn (): array => $this->compute($company)->all(),
-        ));
+            fn (): array => $this->compute($company)
+                ->map(fn (ClientRetentionRow $row): array => $row->toArray())
+                ->all(),
+        ))->map(fn (array $row): ClientRetentionRow => ClientRetentionRow::fromArray($row));
     }
 
     /**
@@ -317,6 +319,7 @@ class ClientRetentionService
 
     protected function cacheKey(Company $company): string
     {
-        return 'client-retention:'.$company->getKey();
+        // Version the scalar payload so legacy serialized objects are never read.
+        return 'client-retention:v2:'.$company->getKey();
     }
 }
