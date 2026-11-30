@@ -2,6 +2,8 @@
 
 namespace App\Filament\App\Resources\Services;
 
+use App\Enums\CompanyPermission;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Services\Pages\CreateService;
 use App\Filament\App\Resources\Services\Pages\EditService;
 use App\Filament\App\Resources\Services\Pages\ListServices;
@@ -20,6 +22,13 @@ use UnitEnum;
 
 class ServiceResource extends Resource
 {
+    use RequiresCompanyPermissionResource;
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewServices;
+    }
+
     protected static ?string $model = Service::class;
 
     protected static ?string $slug = 'servicos';

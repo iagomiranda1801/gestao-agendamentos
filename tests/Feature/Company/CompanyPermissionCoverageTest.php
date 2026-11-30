@@ -2,19 +2,15 @@
 
 namespace Tests\Feature\Company;
 
-use App\Filament\App\Pages\AsaasSettingsPage;
 use App\Filament\App\Pages\AssistanceConversationsPage;
 use App\Filament\App\Pages\AssistanceFlowPage;
 use App\Filament\App\Pages\CalendarPage;
 use App\Filament\App\Pages\CarWashFlowPage;
 use App\Filament\App\Pages\CashFlowPage;
 use App\Filament\App\Pages\CashPage;
-use App\Filament\App\Pages\CompanyProfilePage;
 use App\Filament\App\Pages\Dashboard;
-use App\Filament\App\Pages\DentalClinicSettingsPage;
 use App\Filament\App\Pages\DeviceCompatibilityPage;
 use App\Filament\App\Pages\ExpenseByCategoryReportPage;
-use App\Filament\App\Pages\ExternalIntegrationsPage;
 use App\Filament\App\Pages\FinancialDashboard;
 use App\Filament\App\Pages\FinancialOverviewPage;
 use App\Filament\App\Pages\FinancialSettingsPage;
@@ -34,7 +30,6 @@ use App\Filament\App\Pages\WhatsAppAutomationsPage;
 use App\Filament\App\Resources\Anamneses\AnamnesisResource;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Attendances\AttendanceResource;
-use App\Filament\App\Resources\Clients\ClientResource;
 use App\Filament\App\Resources\ClinicalAlerts\ClinicalAlertResource;
 use App\Filament\App\Resources\ClinicalAttachments\ClinicalAttachmentResource;
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
@@ -48,19 +43,16 @@ use App\Filament\App\Resources\OnlineMenus\OnlineMenuResource;
 use App\Filament\App\Resources\Orders\OrderResource;
 use App\Filament\App\Resources\Payables\PayableResource;
 use App\Filament\App\Resources\Products\ProductResource;
-use App\Filament\App\Resources\Professionals\ProfessionalResource;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Filament\App\Resources\Receivables\ReceivableResource;
 use App\Filament\App\Resources\Sales\SaleResource;
 use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
-use App\Filament\App\Resources\Services\ServiceResource;
 use App\Filament\App\Resources\StockAdjustments\StockAdjustmentResource;
 use App\Filament\App\Resources\StockMovements\StockMovementResource;
 use App\Filament\App\Resources\Suppliers\SupplierResource;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Filament\App\Resources\TattooRequests\TattooRequestResource;
-use App\Filament\App\Resources\TeamMembers\TeamMemberResource;
 use App\Filament\App\Resources\Transfers\TransferResource;
 use App\Filament\App\Resources\TreatmentPlans\TreatmentPlanResource;
 use App\Filament\App\Resources\WhatsAppBotConversations\WhatsAppBotConversationResource;
@@ -95,7 +87,6 @@ class CompanyPermissionCoverageTest extends TestCase
         AnamnesisResource::class,
         AppointmentResource::class,
         AttendanceResource::class,
-        ClientResource::class,
         ClinicalAlertResource::class,
         ClinicalAttachmentResource::class,
         ClinicalEntryResource::class,
@@ -109,38 +100,31 @@ class CompanyPermissionCoverageTest extends TestCase
         OrderResource::class,
         PayableResource::class,
         ProductResource::class,
-        ProfessionalResource::class,
         PurchaseResource::class,
         ReceivableResource::class,
         SaleResource::class,
         ScheduleBlockResource::class,
         ServiceOrderResource::class,
-        ServiceResource::class,
         StockAdjustmentResource::class,
         StockMovementResource::class,
         SupplierResource::class,
         TattooAiConversationResource::class,
         TattooRequestResource::class,
-        TeamMemberResource::class,
         TransferResource::class,
         TreatmentPlanResource::class,
         WhatsAppBotConversationResource::class,
         WhatsAppCampaignResource::class,
         WhatsAppContactResource::class,
         WhatsAppInstanceResource::class,
-        AsaasSettingsPage::class,
         AssistanceConversationsPage::class,
         AssistanceFlowPage::class,
         CalendarPage::class,
         CarWashFlowPage::class,
         CashFlowPage::class,
         CashPage::class,
-        CompanyProfilePage::class,
         Dashboard::class,
-        DentalClinicSettingsPage::class,
         DeviceCompatibilityPage::class,
         ExpenseByCategoryReportPage::class,
-        ExternalIntegrationsPage::class,
         FinancialDashboard::class,
         FinancialOverviewPage::class,
         FinancialSettingsPage::class,

@@ -2,9 +2,11 @@
 
 namespace App\Filament\App\Resources\Professionals\Tables;
 
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\Professional;
 use App\Services\Professional\ProfessionalService;
+use App\Support\CurrentCompanyAccess;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -76,7 +78,7 @@ class ProfessionalsTable
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn (Professional $record): bool => ! $record->is_active)
+                    ->visible(fn (Professional $record): bool => ! $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::ManageProfessionals))
                     ->action(function (Professional $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();
@@ -90,7 +92,7 @@ class ProfessionalsTable
                     ->requiresConfirmation()
                     ->modalHeading('Desativar profissional')
                     ->modalDescription('O profissional será desativado, mas o histórico será preservado.')
-                    ->visible(fn (Professional $record): bool => $record->is_active)
+                    ->visible(fn (Professional $record): bool => $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::ManageProfessionals))
                     ->action(function (Professional $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();

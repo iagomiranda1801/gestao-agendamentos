@@ -2,10 +2,12 @@
 
 namespace App\Filament\App\Pages;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Models\ExternalIntegration;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use App\Services\Integrations\IntegrationKeyService;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -17,6 +19,8 @@ use UnitEnum;
 
 class ExternalIntegrationsPage extends Page
 {
+    use RequiresCompanyPermission;
+
     protected static ?string $slug = 'integracoes-externas';
 
     protected static ?string $navigationLabel = 'Integrações externas';
@@ -33,6 +37,11 @@ class ExternalIntegrationsPage extends Page
 
     public ?string $oneTimeKey = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageIntegrations;
+    }
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -40,7 +49,7 @@ class ExternalIntegrationsPage extends Page
 
         return $user instanceof User
             && $company instanceof Company
-            && $user->hasActiveRoleInCompany($company, CompanyRole::CompanyAdmin);
+            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageIntegrations);
     }
 
     public function mount(): void

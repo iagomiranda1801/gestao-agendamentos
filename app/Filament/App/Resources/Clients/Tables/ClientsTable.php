@@ -3,12 +3,14 @@
 namespace App\Filament\App\Resources\Clients\Tables;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Resources\Clients\ClientResource;
 use App\Models\Client;
 use App\Models\Company;
 use App\Services\Client\ClientService;
 use App\Services\Clients\ClientRetentionService;
 use App\Services\Company\CompanyModuleService;
+use App\Support\CurrentCompanyAccess;
 use App\Support\VehiclePlate;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -39,7 +41,8 @@ class ClientsTable
                 TextColumn::make('phone')
                     ->label('Telefone')
                     ->searchable(['phone', 'phone_normalized'])
-                    ->sortable(),
+                    ->sortable()
+                    ->formatStateUsing(fn (?string $state): string => CurrentCompanyAccess::allows(CompanyPermission::ViewClientContacts) ? (string) $state : (filled($state) ? '????' : '')),
                 TextColumn::make('vehicle_plate')
                     ->label('Placa')
                     ->formatStateUsing(fn (?string $state): ?string => VehiclePlate::format($state) ?? $state)
@@ -48,7 +51,8 @@ class ClientsTable
                 TextColumn::make('email')
                     ->label('E-mail')
                     ->searchable()
-                    ->toggleable(),
+                    ->toggleable()
+                    ->formatStateUsing(fn (?string $state): string => CurrentCompanyAccess::allows(CompanyPermission::ViewClientContacts) ? (string) $state : (filled($state) ? '????' : '')),
                 TextColumn::make('birth_date')
                     ->label('Data de nascimento')
                     ->date('d/m/Y')
@@ -139,7 +143,7 @@ class ClientsTable
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn (Client $record): bool => ! $record->is_active)
+                    ->visible(fn (Client $record): bool => ! $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::DeactivateClients))
                     ->action(function (Client $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();
@@ -153,7 +157,7 @@ class ClientsTable
                     ->requiresConfirmation()
                     ->modalHeading('Desativar cliente')
                     ->modalDescription('O cliente será desativado, mas o histórico será preservado.')
-                    ->visible(fn (Client $record): bool => $record->is_active)
+                    ->visible(fn (Client $record): bool => $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::DeactivateClients))
                     ->action(function (Client $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();

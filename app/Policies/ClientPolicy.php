@@ -7,40 +7,47 @@ use App\Models\Client;
 use App\Models\Company;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
-use App\Services\Company\CompanyPermissionService;
-use Filament\Facades\Filament;
 
 class ClientPolicy
 {
     use AuthorizesCompanyRecords;
 
-    protected function canManagePatients(User $user, ?Company $company = null): bool
-    {
-        $company ??= Filament::getTenant();
-
-        return $company instanceof Company
-            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManagePatients);
-    }
-
     public function viewAny(User $user): bool
     {
-        return $this->canManagePatients($user);
+        return $this->allowsPermission($user, CompanyPermission::ViewClients);
     }
 
     public function view(User $user, Client $client): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $client->company)
-            && $this->canManagePatients($user, $client->company);
+            && $this->allowsPermission($user, CompanyPermission::ViewClients, $client->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->canManagePatients($user);
+        return $this->allowsPermission($user, CompanyPermission::CreateClients);
     }
 
     public function update(User $user, Client $client): bool
     {
-        return $this->view($user, $client);
+        return $this->recordBelongsToAccessibleTenant($user, $client->company)
+            && $this->allowsPermission($user, CompanyPermission::EditClients, $client->company);
+    }
+
+    public function deactivate(User $user, Client $client): bool
+    {
+        return $this->recordBelongsToAccessibleTenant($user, $client->company)
+            && $this->allowsPermission($user, CompanyPermission::DeactivateClients, $client->company);
+    }
+
+    public function export(User $user): bool
+    {
+        return $this->allowsPermission($user, CompanyPermission::ExportClients);
+    }
+
+    public function viewContacts(User $user, ?Company $company = null): bool
+    {
+        return $this->allowsPermission($user, CompanyPermission::ViewClientContacts, $company);
     }
 
     public function delete(User $user, Client $client): bool

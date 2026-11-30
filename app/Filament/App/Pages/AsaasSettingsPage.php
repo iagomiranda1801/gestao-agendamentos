@@ -3,13 +3,15 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\AsaasEnvironment;
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Exceptions\AsaasApiException;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\User;
 use App\Services\Asaas\AsaasClient;
 use App\Services\Asaas\CompanyAsaasSettingService;
+use App\Services\Company\CompanyPermissionService;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -29,6 +31,8 @@ use UnitEnum;
 
 class AsaasSettingsPage extends Page
 {
+    use RequiresCompanyPermission;
+
     private const FISCAL_SECTION_ID = 'notas-fiscais';
 
     protected static ?string $slug = 'configuracoes-asaas';
@@ -48,6 +52,11 @@ class AsaasSettingsPage extends Page
      */
     public ?array $data = [];
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageIntegrations;
+    }
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -55,7 +64,7 @@ class AsaasSettingsPage extends Page
 
         return $user instanceof User
             && $company instanceof Company
-            && $user->hasActiveRoleInCompany($company, CompanyRole::CompanyAdmin);
+            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageIntegrations);
     }
 
     public static function fiscalSettingsUrl(): string

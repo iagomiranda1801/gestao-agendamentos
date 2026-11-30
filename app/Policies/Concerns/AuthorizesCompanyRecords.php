@@ -2,9 +2,11 @@
 
 namespace App\Policies\Concerns;
 
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Company\CompanyPermissionService;
 use Filament\Facades\Filament;
 
 trait AuthorizesCompanyRecords
@@ -26,6 +28,14 @@ trait AuthorizesCompanyRecords
         }
 
         return $user->hasActiveRoleInCompany($company, ...$roles);
+    }
+
+    protected function allowsPermission(User $user, CompanyPermission $permission, ?Company $company = null): bool
+    {
+        $company ??= Filament::getTenant();
+
+        return $company instanceof Company
+            && app(CompanyPermissionService::class)->allows($user, $company, $permission);
     }
 
     protected function recordBelongsToAccessibleTenant(User $user, Company $recordCompany): bool

@@ -5,7 +5,9 @@ namespace App\Filament\App\Pages;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
+use App\Models\User;
 use App\Services\Client\DentalPatientMigrationService;
 use App\Services\Clinical\DentalClinicSettingService;
 use App\Services\Company\CompanyPermissionService;
@@ -27,6 +29,9 @@ use UnitEnum;
 class DentalClinicSettingsPage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission {
+        RequiresCompanyPermission::shouldRegisterNavigation insteadof RequiresCompanyModule;
+    }
 
     protected static ?string $slug = 'configuracoes-odontologicas';
 
@@ -45,12 +50,18 @@ class DentalClinicSettingsPage extends Page
         return CompanyModule::ClinicalRecords;
     }
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageClinicalSettings;
+    }
+
     public static function canAccess(): bool
     {
         $company = Filament::getTenant();
 
         return static::tenantHasRequiredModule() && $company instanceof Company && $company->usesClinicalChart()
-            && app(CompanyPermissionService::class)->allows(auth()->user(), $company, CompanyPermission::ManagePermissions);
+            && auth()->user() instanceof User
+            && app(CompanyPermissionService::class)->allows(auth()->user(), $company, CompanyPermission::ManageClinicalSettings);
     }
 
     public function mount(): void

@@ -3,10 +3,13 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\Company\CompanyModuleService;
+use App\Services\Company\CompanyPermissionService;
 use App\Support\Segment;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -29,6 +32,8 @@ use UnitEnum;
 
 class CompanyProfilePage extends Page
 {
+    use RequiresCompanyPermission;
+
     protected static ?string $slug = 'minha-empresa';
 
     protected static ?string $navigationLabel = 'Minha empresa';
@@ -48,6 +53,11 @@ class CompanyProfilePage extends Page
 
     public bool $removeCurrentLogo = false;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageCompanyProfile;
+    }
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -55,7 +65,7 @@ class CompanyProfilePage extends Page
 
         return $user instanceof User
             && $company instanceof Company
-            && $user->hasActiveRoleInCompany($company, CompanyRole::CompanyAdmin, CompanyRole::Manager);
+            && app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ManageCompanyProfile);
     }
 
     public function mount(): void

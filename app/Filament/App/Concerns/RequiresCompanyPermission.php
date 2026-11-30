@@ -28,12 +28,20 @@ trait RequiresCompanyPermission
             return false;
         }
 
+        if (method_exists(static::class, 'tenantHasRequiredModule') && ! static::tenantHasRequiredModule()) {
+            return false;
+        }
+
         return static::tenantAllowsRequiredPermission();
     }
 
     public static function shouldRegisterNavigation(): bool
     {
         if (! parent::shouldRegisterNavigation()) {
+            return false;
+        }
+
+        if (method_exists(static::class, 'tenantHasRequiredModule') && ! static::tenantHasRequiredModule()) {
             return false;
         }
 

@@ -3,11 +3,13 @@
 namespace App\Filament\App\Resources\Services\Schemas;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\Professional;
 use App\Models\Service;
 use App\Services\Company\CompanyModuleService;
 use App\Support\CompanyTerminology;
+use App\Support\CurrentCompanyAccess;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\FileUpload;
@@ -72,7 +74,9 @@ class ServiceForm
                             ->prefix('R$')
                             ->step(0.01)
                             ->minValue(0)
-                            ->required(),
+                            ->required()
+                            ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewServicePrices))
+                            ->dehydrated(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewServicePrices)),
                         TextInput::make('duration_minutes')
                             ->label('Duração em minutos')
                             ->numeric()

@@ -2,6 +2,8 @@
 
 namespace App\Filament\App\Resources\Clients;
 
+use App\Enums\CompanyPermission;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Clients\Pages\EditClient;
 use App\Filament\App\Resources\Clients\Pages\ListClients;
@@ -20,6 +22,13 @@ use UnitEnum;
 
 class ClientResource extends Resource
 {
+    use RequiresCompanyPermissionResource;
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewClients;
+    }
+
     protected static ?string $model = Client::class;
 
     protected static ?string $slug = 'clientes';

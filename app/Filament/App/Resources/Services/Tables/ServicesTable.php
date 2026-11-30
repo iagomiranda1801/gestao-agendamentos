@@ -3,10 +3,12 @@
 namespace App\Filament\App\Resources\Services\Tables;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Models\Company;
 use App\Models\Service;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Service\ServiceCatalogService;
+use App\Support\CurrentCompanyAccess;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -37,7 +39,8 @@ class ServicesTable
                 TextColumn::make('price')
                     ->label('Preço')
                     ->money('BRL', locale: 'pt_BR')
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewServicePrices)),
                 TextColumn::make('duration_minutes')
                     ->label('Duração')
                     ->formatStateUsing(fn (int $state): string => "{$state} min")
@@ -45,11 +48,13 @@ class ServicesTable
                 TextColumn::make('estimated_material_cost')
                     ->label('Custo estimado de materiais')
                     ->state(fn (Service $record): string => $record->getEstimatedMaterialCost())
-                    ->money('BRL', locale: 'pt_BR', decimalPlaces: 2),
+                    ->money('BRL', locale: 'pt_BR', decimalPlaces: 2)
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewServicePrices)),
                 TextColumn::make('estimated_gross_margin')
                     ->label('Margem estimada')
                     ->state(fn (Service $record): string => $record->getEstimatedGrossMargin())
-                    ->money('BRL', locale: 'pt_BR'),
+                    ->money('BRL', locale: 'pt_BR')
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewServicePrices)),
                 IconColumn::make('is_online_booking_enabled')
                     ->label('Agendamento online')
                     ->boolean(),
@@ -96,7 +101,7 @@ class ServicesTable
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
-                    ->visible(fn (Service $record): bool => ! $record->is_active)
+                    ->visible(fn (Service $record): bool => ! $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::ManageServices))
                     ->action(function (Service $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();
@@ -110,7 +115,7 @@ class ServicesTable
                     ->requiresConfirmation()
                     ->modalHeading('Desativar serviço')
                     ->modalDescription('O serviço será desativado, mas o histórico será preservado.')
-                    ->visible(fn (Service $record): bool => $record->is_active)
+                    ->visible(fn (Service $record): bool => $record->is_active && CurrentCompanyAccess::allows(CompanyPermission::ManageServices))
                     ->action(function (Service $record): void {
                         /** @var Company $company */
                         $company = Filament::getTenant();

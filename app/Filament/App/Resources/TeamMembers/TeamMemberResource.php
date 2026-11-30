@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources\TeamMembers;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\TeamMembers\Pages\CreateTeamMember;
 use App\Filament\App\Resources\TeamMembers\Pages\EditTeamMember;
 use App\Filament\App\Resources\TeamMembers\Pages\ListTeamMembers;
@@ -40,6 +41,13 @@ use UnitEnum;
 
 class TeamMemberResource extends Resource
 {
+    use RequiresCompanyPermissionResource;
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManagePermissions;
+    }
+
     protected static ?string $model = User::class;
 
     protected static ?string $slug = 'equipe';

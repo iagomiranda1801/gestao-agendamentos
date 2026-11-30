@@ -2,7 +2,7 @@
 
 namespace App\Policies;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Models\Professional;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -11,36 +11,26 @@ class ProfessionalPolicy
 {
     use AuthorizesCompanyRecords;
 
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function allowedRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        ];
-    }
-
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ViewProfessionals);
     }
 
     public function view(User $user, Professional $professional): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $professional->company)
-            && $this->userCanManageRecords($user, $professional->company, ...$this->allowedRoles());
+            && $this->allowsPermission($user, CompanyPermission::ViewProfessionals, $professional->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ManageProfessionals);
     }
 
     public function update(User $user, Professional $professional): bool
     {
-        return $this->view($user, $professional);
+        return $this->recordBelongsToAccessibleTenant($user, $professional->company)
+            && $this->allowsPermission($user, CompanyPermission::ManageProfessionals, $professional->company);
     }
 
     public function delete(User $user, Professional $professional): bool

@@ -2,6 +2,8 @@
 
 namespace App\Filament\App\Resources\Professionals;
 
+use App\Enums\CompanyPermission;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Professionals\Pages\CreateProfessional;
 use App\Filament\App\Resources\Professionals\Pages\EditProfessional;
 use App\Filament\App\Resources\Professionals\Pages\ListProfessionals;
@@ -20,6 +22,13 @@ use UnitEnum;
 
 class ProfessionalResource extends Resource
 {
+    use RequiresCompanyPermissionResource;
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewProfessionals;
+    }
+
     protected static ?string $model = Professional::class;
 
     protected static ?string $slug = 'profissionais';
