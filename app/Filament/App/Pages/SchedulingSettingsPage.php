@@ -92,6 +92,7 @@ class SchedulingSettingsPage extends Page
             'week_starts_on' => $setting->week_starts_on,
             'default_calendar_view' => $setting->default_calendar_view,
             'allow_employee_self_view' => $setting->allow_employee_self_view,
+            'retention_min_days' => $setting->retention_min_days ?: 20,
             'public_booking_enabled' => $setting->public_booking_enabled,
             'online_auto_confirm' => $setting->online_auto_confirm,
             'require_email_for_online_booking' => $setting->require_email_for_online_booking,
@@ -313,6 +314,14 @@ class SchedulingSettingsPage extends Page
                         Toggle::make('allow_employee_self_view')
                             ->label('Permitir colaborador visualizar a própria agenda')
                             ->default(true),
+                        TextInput::make('retention_min_days')
+                            ->label('Mínimo de dias para cliente sumido')
+                            ->helperText('O ritmo de cada cliente é a média de dias entre as visitas, com esse mínimo. Padrão: 20 dias.')
+                            ->numeric()
+                            ->minValue(7)
+                            ->maxValue(365)
+                            ->required()
+                            ->default(20),
                     ])
                     ->columns(2),
                 Section::make('Horários de funcionamento')

@@ -45,6 +45,7 @@ class CompanySchedulingSettingFactory extends Factory
             'whatsapp_confirmation_template' => null,
             'notify_professional_by_email' => true,
             'notify_professional_by_whatsapp' => true,
+            'retention_min_days' => 20,
         ];
     }
 

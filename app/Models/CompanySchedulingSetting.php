@@ -44,11 +44,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'tattoo_aftercare_message',
     'tattoo_studio_address',
     'tattoo_address_message',
-        'tattoo_artist_notify_phone',
-        'tattoo_fixed_deposit_amount',
-        'tattoo_self_service_min_hours',
-        'tattoo_cancel_deposit_policy',
-        'tattoo_refund_cutoff_hours',
+    'tattoo_artist_notify_phone',
+    'tattoo_fixed_deposit_amount',
+    'tattoo_self_service_min_hours',
+    'tattoo_cancel_deposit_policy',
+    'tattoo_refund_cutoff_hours',
     'ai_provider',
     'ai_model',
     'ai_api_key',
@@ -63,6 +63,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'whatsapp_confirmation_template',
     'notify_professional_by_email',
     'notify_professional_by_whatsapp',
+    'retention_min_days',
 ])]
 class CompanySchedulingSetting extends Model
 {
@@ -106,6 +107,7 @@ class CompanySchedulingSetting extends Model
             'beauty_ai_enabled' => 'boolean',
             'notify_professional_by_email' => 'boolean',
             'notify_professional_by_whatsapp' => 'boolean',
+            'retention_min_days' => 'integer',
             'whatsapp_instance_token' => 'encrypted',
             'whatsapp_instance_connected_at' => 'datetime',
         ];

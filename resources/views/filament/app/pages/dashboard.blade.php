@@ -409,6 +409,10 @@
         @endforeach
     </div>
 
+    @include('filament.app.partials.dashboard-retention', [
+        'retention' => $dashboard['retention'] ?? null,
+    ])
+
     <div class="agendaqui-dashboard__main-grid">
         <section class="agendaqui-dashboard-panel agendaqui-dashboard-panel--wide">
             <div class="agendaqui-dashboard-panel__header">

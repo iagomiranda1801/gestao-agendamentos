@@ -12,6 +12,7 @@ use App\Enums\StockDocumentStatus;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Pages\CalendarPage;
 use App\Filament\App\Pages\InventoryPosition;
+use App\Filament\App\Pages\LapsedClientsPage;
 use App\Filament\App\Pages\PointOfSalePage;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Attendances\AttendanceResource;
@@ -30,6 +31,7 @@ use App\Models\Receivable;
 use App\Models\Sale;
 use App\Models\StockDocument;
 use App\Policies\AppointmentPolicy;
+use App\Services\Clients\ClientRetentionService;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Company\CompanyPermissionService;
 use App\Support\CompanyDateTime;
@@ -74,6 +76,7 @@ class OperationalDashboardAggregator
             'alerts' => $this->alerts($company, $modules, $todayStart, $todayEnd, $todayDate, $nextWeekDate),
             'agenda' => $this->todayAgenda($company, $modules, $todayStart, $todayEnd),
             'sales' => $this->latestSales($company, $modules),
+            'retention' => $this->retention($company, $modules),
         ];
     }
 
@@ -280,6 +283,25 @@ class OperationalDashboardAggregator
             ->orderBy('start_at')
             ->limit(6)
             ->get();
+    }
+
+    /**
+     * @param  list<string>  $modules
+     * @return array{summary: array<string, mixed>, minDays: int, url: string}|null
+     */
+    protected function retention(Company $company, array $modules): ?array
+    {
+        if (! $this->has($modules, CompanyModule::Scheduling) || ! LapsedClientsPage::canAccess()) {
+            return null;
+        }
+
+        $service = app(ClientRetentionService::class);
+
+        return [
+            'summary' => $service->summary($company),
+            'minDays' => $service->minDays($company),
+            'url' => LapsedClientsPage::getUrl(),
+        ];
     }
 
     /**

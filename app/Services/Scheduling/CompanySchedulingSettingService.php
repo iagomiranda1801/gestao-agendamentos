@@ -212,5 +212,15 @@ class CompanySchedulingSettingService
                 ]);
             }
         }
+
+        if (array_key_exists('retention_min_days', $payload) && $payload['retention_min_days'] !== null && $payload['retention_min_days'] !== '') {
+            $days = (int) $payload['retention_min_days'];
+
+            if ($days < 7 || $days > 365) {
+                throw ValidationException::withMessages([
+                    'retention_min_days' => 'O mínimo de dias para cliente sumido deve estar entre 7 e 365.',
+                ]);
+            }
+        }
     }
 }

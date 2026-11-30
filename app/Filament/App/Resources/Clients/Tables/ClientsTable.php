@@ -2,10 +2,13 @@
 
 namespace App\Filament\App\Resources\Clients\Tables;
 
+use App\Enums\CompanyModule;
 use App\Filament\App\Resources\Clients\ClientResource;
 use App\Models\Client;
 use App\Models\Company;
 use App\Services\Client\ClientService;
+use App\Services\Clients\ClientRetentionService;
+use App\Services\Company\CompanyModuleService;
 use App\Support\VehiclePlate;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -96,6 +99,22 @@ class ClientsTable
                     ->trueLabel('Com aceite')
                     ->falseLabel('Sem aceite')
                     ->placeholder('Todos'),
+                Filter::make('lapsed')
+                    ->label('Sumidos')
+                    ->toggle()
+                    ->visible(fn (): bool => ($company = Filament::getTenant()) instanceof Company
+                        && app(CompanyModuleService::class)->hasModule($company, CompanyModule::Scheduling))
+                    ->query(function (Builder $query): Builder {
+                        $company = Filament::getTenant();
+
+                        if (! $company instanceof Company) {
+                            return $query;
+                        }
+
+                        $ids = app(ClientRetentionService::class)->lapsedClientIds($company);
+
+                        return $query->whereIn('clients.id', $ids ?: [0]);
+                    }),
                 Filter::make('incomplete_dental_registration')
                     ->label('Cadastro incompleto')
                     ->visible(fn (): bool => ($company = Filament::getTenant()) instanceof Company && $company->usesClinicalChart())
