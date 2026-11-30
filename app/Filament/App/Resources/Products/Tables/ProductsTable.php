@@ -2,10 +2,12 @@
 
 namespace App\Filament\App\Resources\Products\Tables;
 
+use App\Enums\CompanyPermission;
 use App\Enums\ProductType;
 use App\Models\Company;
 use App\Models\Product;
 use App\Services\Product\ProductService;
+use App\Support\CurrentCompanyAccess;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -41,7 +43,8 @@ class ProductsTable
                 TextColumn::make('reference_unit_cost')
                     ->label('Custo unitário de referência')
                     ->money('BRL', locale: 'pt_BR', decimalPlaces: 2)
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewProductCosts)),
                 TextColumn::make('sale_price')
                     ->label('Preço de venda')
                     ->money('BRL', locale: 'pt_BR')
@@ -59,12 +62,14 @@ class ProductsTable
                     ->label('Custo médio')
                     ->state(fn (Product $record): string => $record->getCurrentAverageUnitCost())
                     ->money('BRL', locale: 'pt_BR', decimalPlaces: 2)
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewProductCosts)),
                 TextColumn::make('stock_value')
                     ->label('Valor em estoque')
                     ->state(fn (Product $record): string => $record->getCurrentStockValue())
                     ->money('BRL', locale: 'pt_BR', decimalPlaces: 2)
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewProductCosts)),
                 IconColumn::make('low_stock')
                     ->label('Estoque baixo')
                     ->boolean()

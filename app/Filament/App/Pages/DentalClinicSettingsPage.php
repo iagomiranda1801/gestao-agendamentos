@@ -29,9 +29,7 @@ use UnitEnum;
 class DentalClinicSettingsPage extends Page
 {
     use RequiresCompanyModule;
-    use RequiresCompanyPermission {
-        RequiresCompanyPermission::shouldRegisterNavigation insteadof RequiresCompanyModule;
-    }
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'configuracoes-odontologicas';
 

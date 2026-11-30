@@ -3,10 +3,13 @@
 namespace App\Filament\App\Resources\Sales;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Sales\Pages\ListSales;
 use App\Filament\App\Resources\Sales\Tables\SalesTable;
 use App\Models\Sale;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -17,6 +20,19 @@ use UnitEnum;
 class SaleResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewSales;
+    }
+
+    public static function canCreate(): bool
+    {
+        return parent::canCreate() && CurrentCompanyAccess::allows(CompanyPermission::SellAtPos);
+    }
 
     protected static ?string $model = Sale::class;
 

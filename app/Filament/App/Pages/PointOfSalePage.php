@@ -4,10 +4,12 @@ namespace App\Filament\App\Pages;
 
 use App\DataTransferObjects\Financial\PaymentData;
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleItemType;
 use App\Enums\SaleOrigin;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Support\QuickCreateFields;
 use App\Filament\Concerns\NotifiesValidationErrors;
 use App\Models\Client;
@@ -15,8 +17,8 @@ use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\Product;
 use App\Models\Service;
-use App\Policies\SalePolicy;
 use App\Services\Sales\SaleService;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -44,6 +46,7 @@ class PointOfSalePage extends Page
 {
     use NotifiesValidationErrors;
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'pdv';
 
@@ -62,15 +65,18 @@ class PointOfSalePage extends Page
      */
     public ?array $data = [];
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::SellAtPos;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new SalePolicy)->create($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::SellAtPos);
     }
 
     public function mount(): void
@@ -165,6 +171,7 @@ class PointOfSalePage extends Page
                             ->required()
                             ->native(false),
                         TextInput::make('discount_amount')
+                            ->disabled(fn (): bool => ! CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount))
                             ->label('Desconto geral')
                             ->numeric()
                             ->prefix('R$')
@@ -263,6 +270,7 @@ class PointOfSalePage extends Page
                                     ->required()
                                     ->live(onBlur: true),
                                 TextInput::make('discount_amount')
+                                    ->disabled(fn (): bool => ! CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount))
                                     ->label('Desc.')
                                     ->numeric()
                                     ->prefix('R$')

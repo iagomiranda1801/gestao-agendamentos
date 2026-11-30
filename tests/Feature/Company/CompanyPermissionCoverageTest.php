@@ -15,14 +15,11 @@ use App\Filament\App\Pages\FinancialDashboard;
 use App\Filament\App\Pages\FinancialOverviewPage;
 use App\Filament\App\Pages\FinancialSettingsPage;
 use App\Filament\App\Pages\FloorServicePage;
-use App\Filament\App\Pages\ImportNfePage;
 use App\Filament\App\Pages\IncomeExpenseReportPage;
-use App\Filament\App\Pages\InventoryPosition;
 use App\Filament\App\Pages\KitchenDisplayPage;
 use App\Filament\App\Pages\LapsedClientsPage;
 use App\Filament\App\Pages\ManagerialDrePage;
 use App\Filament\App\Pages\OrderSettingsPage;
-use App\Filament\App\Pages\PointOfSalePage;
 use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Pages\SchedulingSettingsPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
@@ -42,15 +39,9 @@ use App\Filament\App\Resources\Odontograms\OdontogramResource;
 use App\Filament\App\Resources\OnlineMenus\OnlineMenuResource;
 use App\Filament\App\Resources\Orders\OrderResource;
 use App\Filament\App\Resources\Payables\PayableResource;
-use App\Filament\App\Resources\Products\ProductResource;
-use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Filament\App\Resources\Receivables\ReceivableResource;
-use App\Filament\App\Resources\Sales\SaleResource;
 use App\Filament\App\Resources\ScheduleBlocks\ScheduleBlockResource;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
-use App\Filament\App\Resources\StockAdjustments\StockAdjustmentResource;
-use App\Filament\App\Resources\StockMovements\StockMovementResource;
-use App\Filament\App\Resources\Suppliers\SupplierResource;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Filament\App\Resources\TattooRequests\TattooRequestResource;
 use App\Filament\App\Resources\Transfers\TransferResource;
@@ -99,15 +90,9 @@ class CompanyPermissionCoverageTest extends TestCase
         OnlineMenuResource::class,
         OrderResource::class,
         PayableResource::class,
-        ProductResource::class,
-        PurchaseResource::class,
         ReceivableResource::class,
-        SaleResource::class,
         ScheduleBlockResource::class,
         ServiceOrderResource::class,
-        StockAdjustmentResource::class,
-        StockMovementResource::class,
-        SupplierResource::class,
         TattooAiConversationResource::class,
         TattooRequestResource::class,
         TransferResource::class,
@@ -129,14 +114,11 @@ class CompanyPermissionCoverageTest extends TestCase
         FinancialOverviewPage::class,
         FinancialSettingsPage::class,
         FloorServicePage::class,
-        ImportNfePage::class,
         IncomeExpenseReportPage::class,
-        InventoryPosition::class,
         KitchenDisplayPage::class,
         LapsedClientsPage::class,
         ManagerialDrePage::class,
         OrderSettingsPage::class,
-        PointOfSalePage::class,
         RegisterExpensePage::class,
         SchedulingSettingsPage::class,
         WhatsAppAutomationsPage::class,

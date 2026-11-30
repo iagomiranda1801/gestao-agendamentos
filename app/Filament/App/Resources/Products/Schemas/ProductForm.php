@@ -3,12 +3,14 @@
 namespace App\Filament\App\Resources\Products\Schemas;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\ProductType;
 use App\Filament\App\Resources\OnlineMenus\Schemas\OnlineMenuFields;
 use App\Models\Company;
 use App\Models\MeasurementUnit;
 use App\Models\Product;
 use App\Services\Company\CompanyModuleService;
+use App\Support\CurrentCompanyAccess;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -96,7 +98,8 @@ class ProductForm
                             ->step(0.01)
                             ->minValue(0)
                             ->default(0)
-                            ->required(),
+                            ->required()
+                            ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewProductCosts)),
                         TextInput::make('sale_price')
                             ->label('Preço de venda')
                             ->numeric()

@@ -3,12 +3,14 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\ProductType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Widgets\InventoryPositionStatsWidget;
 use App\Models\Company;
 use App\Models\Product;
-use App\Policies\StockDocumentPolicy;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -31,6 +33,7 @@ class InventoryPosition extends Page implements HasTable
         makeTable as makeBaseTable;
     }
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'estoque';
 
@@ -65,15 +68,18 @@ class InventoryPosition extends Page implements HasTable
     #[Url(as: 'sort')]
     public ?string $tableSort = null;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewInventory;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new StockDocumentPolicy)->viewAny($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ViewInventory);
     }
 
     public function table(Table $table): Table
@@ -104,7 +110,8 @@ class InventoryPosition extends Page implements HasTable
                 TextColumn::make('average_cost')
                     ->label('Custo médio')
                     ->state(fn (Product $record): string => $record->getCurrentAverageUnitCost())
-                    ->money('BRL', locale: 'pt_BR', decimalPlaces: 6),
+                    ->money('BRL', locale: 'pt_BR', decimalPlaces: 6)
+                    ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ViewProductCosts)),
                 TextColumn::make('stock_value')
                     ->label('Valor em estoque')
                     ->state(fn (Product $record): string => $record->getCurrentStockValue())

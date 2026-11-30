@@ -3,14 +3,17 @@
 namespace App\Filament\App\Resources\Purchases;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
 use App\Filament\App\Resources\Purchases\Pages\EditPurchase;
 use App\Filament\App\Resources\Purchases\Pages\ListPurchases;
 use App\Filament\App\Resources\Purchases\Schemas\PurchaseForm;
 use App\Filament\App\Resources\Purchases\Tables\PurchasesTable;
 use App\Models\StockDocument;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Closure;
 use Filament\Resources\Resource;
@@ -24,6 +27,19 @@ use UnitEnum;
 class PurchaseResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::CreatePurchases;
+    }
+
+    public static function canCreate(): bool
+    {
+        return parent::canCreate() && CurrentCompanyAccess::allows(CompanyPermission::CreatePurchases);
+    }
 
     protected static ?string $model = StockDocument::class;
 

@@ -127,7 +127,7 @@ class CompanyAccessControlTest extends TestCase
         $this->assertFalse(TeamMemberResource::canViewAny());
         Livewire::test(IncomeExpenseReportPage::class)->assertSuccessful();
         $dashboard = app(OperationalDashboardAggregator::class)->aggregate($company);
-        $this->assertSame(['finance'], $dashboard['modules']);
+        $this->assertSame(['stock', 'finance'], $dashboard['modules']);
         $this->assertCount(0, $dashboard['agenda']);
         $this->assertSame([], $dashboard['quickActions']);
     }

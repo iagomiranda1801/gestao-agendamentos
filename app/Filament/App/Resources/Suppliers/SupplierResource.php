@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\Suppliers;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Suppliers\Pages\CreateSupplier;
 use App\Filament\App\Resources\Suppliers\Pages\EditSupplier;
 use App\Filament\App\Resources\Suppliers\Pages\ListSuppliers;
@@ -20,6 +22,14 @@ use UnitEnum;
 class SupplierResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ManageSuppliers;
+    }
 
     protected static ?string $model = Supplier::class;
 

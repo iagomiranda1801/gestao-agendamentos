@@ -2,7 +2,7 @@
 
 namespace App\Policies;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Models\Product;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -11,36 +11,31 @@ class ProductPolicy
 {
     use AuthorizesCompanyRecords;
 
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function allowedRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        ];
-    }
-
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ViewProducts);
     }
 
     public function view(User $user, Product $product): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $product->company)
-            && $this->userCanManageRecords($user, $product->company, ...$this->allowedRoles());
+            && $this->allowsPermission($user, CompanyPermission::ViewProducts, $product->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ManageProducts);
     }
 
     public function update(User $user, Product $product): bool
     {
-        return $this->view($user, $product);
+        return $this->recordBelongsToAccessibleTenant($user, $product->company)
+            && $this->allowsPermission($user, CompanyPermission::ManageProducts, $product->company);
+    }
+
+    public function viewCosts(User $user): bool
+    {
+        return $this->allowsPermission($user, CompanyPermission::ViewProductCosts);
     }
 
     public function delete(User $user, Product $product): bool

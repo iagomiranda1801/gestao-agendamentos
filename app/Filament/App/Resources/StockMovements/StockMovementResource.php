@@ -3,7 +3,9 @@
 namespace App\Filament\App\Resources\StockMovements;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\StockMovements\Pages\ListStockMovements;
 use App\Filament\App\Resources\StockMovements\Tables\StockMovementsTable;
 use App\Models\StockMovement;
@@ -17,6 +19,14 @@ use UnitEnum;
 class StockMovementResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ViewStockMovements;
+    }
 
     protected static ?string $model = StockMovement::class;
 

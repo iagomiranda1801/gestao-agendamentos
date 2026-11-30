@@ -12,6 +12,10 @@ trait RequiresCompanyPermissionResource
             return false;
         }
 
+        if (method_exists(static::class, 'tenantHasRequiredModule') && ! static::tenantHasRequiredModule()) {
+            return false;
+        }
+
         return static::tenantAllowsRequiredPermission();
     }
 }

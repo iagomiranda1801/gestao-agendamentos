@@ -3,7 +3,9 @@
 namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Filament\App\Concerns\RequiresCompanyModule;
+use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Resources\Purchases\Pages\EditPurchase;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Models\Company;
@@ -11,12 +13,12 @@ use App\Models\MeasurementUnit;
 use App\Models\Product;
 use App\Models\User;
 use App\Policies\PayablePolicy;
-use App\Policies\StockDocumentPolicy;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Nfe\NfeImportService;
 use App\Services\Nfe\NfeParseException;
 use App\Services\Nfe\NfeProductMatcher;
 use App\Services\Nfe\NfeXmlParser;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\FileUpload;
@@ -31,6 +33,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 class ImportNfePage extends Page
 {
     use RequiresCompanyModule;
+    use RequiresCompanyPermission;
 
     protected static ?string $slug = 'compras/importar-nfe';
 
@@ -83,15 +86,18 @@ class ImportNfePage extends Page
 
     public bool $acknowledgeMismatch = false;
 
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::ImportNfe;
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {
             return false;
         }
 
-        $user = auth()->user();
-
-        return $user !== null && (new StockDocumentPolicy)->create($user);
+        return CurrentCompanyAccess::allows(CompanyPermission::ImportNfe);
     }
 
     public function mount(): void

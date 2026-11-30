@@ -2,7 +2,7 @@
 
 namespace App\Policies;
 
-use App\Enums\CompanyRole;
+use App\Enums\CompanyPermission;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -11,31 +11,20 @@ class SupplierPolicy
 {
     use AuthorizesCompanyRecords;
 
-    /**
-     * @return list<CompanyRole>
-     */
-    protected function allowedRoles(): array
-    {
-        return [
-            CompanyRole::CompanyAdmin,
-            CompanyRole::Manager,
-        ];
-    }
-
     public function viewAny(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ManageSuppliers);
     }
 
     public function view(User $user, Supplier $supplier): bool
     {
         return $this->recordBelongsToAccessibleTenant($user, $supplier->company)
-            && $this->userCanManageRecords($user, $supplier->company, ...$this->allowedRoles());
+            && $this->allowsPermission($user, CompanyPermission::ManageSuppliers, $supplier->company);
     }
 
     public function create(User $user): bool
     {
-        return $this->userCanManageRecords($user, null, ...$this->allowedRoles());
+        return $this->allowsPermission($user, CompanyPermission::ManageSuppliers);
     }
 
     public function update(User $user, Supplier $supplier): bool

@@ -2,14 +2,18 @@
 
 namespace App\Policies;
 
+use App\Enums\CompanyPermission;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Policies\Concerns\AuthorizesCompanyRecords;
 
 class StockMovementPolicy
 {
+    use AuthorizesCompanyRecords;
+
     public function viewAny(User $user): bool
     {
-        return (new StockDocumentPolicy)->viewAny($user);
+        return $this->allowsPermission($user, CompanyPermission::ViewStockMovements);
     }
 
     public function view(User $user, StockMovement $movement): bool

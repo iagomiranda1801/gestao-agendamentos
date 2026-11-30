@@ -3,14 +3,17 @@
 namespace App\Filament\App\Resources\StockAdjustments;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Concerns\RequiresCompanyModuleResource;
+use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\StockAdjustments\Pages\CreateStockAdjustment;
 use App\Filament\App\Resources\StockAdjustments\Pages\EditStockAdjustment;
 use App\Filament\App\Resources\StockAdjustments\Pages\ListStockAdjustments;
 use App\Filament\App\Resources\StockAdjustments\Schemas\StockAdjustmentForm;
 use App\Filament\App\Resources\StockAdjustments\Tables\StockAdjustmentsTable;
 use App\Models\StockDocument;
+use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Closure;
 use Filament\Resources\Resource;
@@ -24,6 +27,19 @@ use UnitEnum;
 class StockAdjustmentResource extends Resource
 {
     use RequiresCompanyModuleResource;
+    use RequiresCompanyPermissionResource {
+        RequiresCompanyPermissionResource::canViewAny insteadof RequiresCompanyModuleResource;
+    }
+
+    protected static function requiredPermission(): CompanyPermission
+    {
+        return CompanyPermission::CreateStockAdjustments;
+    }
+
+    public static function canCreate(): bool
+    {
+        return parent::canCreate() && CurrentCompanyAccess::allows(CompanyPermission::CreateStockAdjustments);
+    }
 
     protected static ?string $model = StockDocument::class;
 
