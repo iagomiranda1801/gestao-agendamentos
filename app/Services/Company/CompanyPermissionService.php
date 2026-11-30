@@ -37,13 +37,19 @@ class CompanyPermissionService
             return $role === CompanyRole::CompanyAdmin;
         }
 
-        if ((int) $membership->pivot->access_version < 2 && str_contains($permission->value, '.')) {
+        $version = (int) $membership->pivot->access_version;
+
+        if ($permission->catalogVersion() >= 3 && $version < CompanyPermission::ACCESS_VERSION) {
+            return $this->legacyAllows($user, $company, $role, $permission);
+        }
+
+        if ($version < 2 && str_contains($permission->value, '.')) {
             return $this->legacyAllows($user, $company, $role, $permission);
         }
 
         $explicit = $membership->pivot->permissions;
 
-        if ($permission === CompanyPermission::ManageAppointments && (int) $membership->pivot->access_version >= 2) {
+        if ($permission === CompanyPermission::ManageAppointments && $version >= 2) {
             return $this->allows($user, $company, CompanyPermission::EditAppointments);
         }
 
@@ -70,7 +76,11 @@ class CompanyPermissionService
             if ($permission === CompanyPermission::ManagePermissions) {
                 return $role === CompanyRole::CompanyAdmin;
             }
-            if ((int) $pivot->access_version < 2 && str_contains($key, '.')) {
+            $version = (int) $pivot->access_version;
+            if ($permission->catalogVersion() >= 3 && $version < CompanyPermission::ACCESS_VERSION) {
+                return $this->legacyAllows($user, $company, $role, $permission);
+            }
+            if ($version < 2 && str_contains($key, '.')) {
                 return $this->legacyAllows($user, $company, $role, $permission);
             }
 
@@ -128,9 +138,7 @@ class CompanyPermissionService
     /** Permissions saved as a snapshot; later changes to a profile do not change existing users. */
     public function profilePermissions(CompanyRole $role, Company $company): array
     {
-        $defaults = $role === CompanyRole::Employee
-            ? [CompanyPermission::ViewAppointments]
-            : CompanyPermission::defaultsForRole($role);
+        $defaults = CompanyPermission::defaultsForRole($role);
 
         return array_values(array_map(fn (CompanyPermission $permission): string => $permission->value,
             array_filter($defaults, fn (CompanyPermission $permission): bool => $permission !== CompanyPermission::ManageAppointments
@@ -140,17 +148,47 @@ class CompanyPermissionService
     private function legacyAllows(User $user, Company $company, ?CompanyRole $role, CompanyPermission $permission): bool
     {
         if ($role === CompanyRole::Accountant) {
-            return in_array($permission, [CompanyPermission::ViewFinancialReports, CompanyPermission::ExportFinancialReports], true);
+            return in_array($permission, [
+                CompanyPermission::ViewFinancialReports,
+                CompanyPermission::ExportFinancialReports,
+                CompanyPermission::ViewReceivables,
+                CompanyPermission::ViewDre,
+                CompanyPermission::ViewCashFlow,
+                CompanyPermission::ViewProducts,
+                CompanyPermission::ViewInventory,
+                CompanyPermission::ViewStockMovements,
+                CompanyPermission::ViewDashboard,
+            ], true);
         }
         $managesAgenda = in_array($role, [CompanyRole::CompanyAdmin, CompanyRole::Manager, CompanyRole::Receptionist], true);
         $viewsFinance = in_array($role, [CompanyRole::CompanyAdmin, CompanyRole::Manager], true);
 
+        $adminOrManager = in_array($role, [CompanyRole::CompanyAdmin, CompanyRole::Manager], true);
+        $hasPatients = $role !== null && in_array(CompanyPermission::ManagePatients, CompanyPermission::defaultsForRole($role), true);
+        $kitchen = in_array($role, [CompanyRole::CompanyAdmin, CompanyRole::Manager, CompanyRole::Receptionist, CompanyRole::Employee], true);
+
         return match ($permission) {
             CompanyPermission::ViewAppointments, CompanyPermission::StartAppointments, CompanyPermission::CompleteAppointments => $managesAgenda || $this->professionalId($user, $company) !== null,
             CompanyPermission::CreateAppointments, CompanyPermission::EditAppointments, CompanyPermission::CancelAppointments, CompanyPermission::ManageScheduleBlocks => $managesAgenda,
-            CompanyPermission::ManageSchedulingSettings, CompanyPermission::ManageFinancialSettings => $role === CompanyRole::CompanyAdmin,
+            CompanyPermission::ManageSchedulingSettings, CompanyPermission::ManageFinancialSettings, CompanyPermission::ManageClinicalSettings => $role === CompanyRole::CompanyAdmin,
             CompanyPermission::RegisterFinancialPayments => $viewsFinance || $managesAgenda || $this->professionalId($user, $company) !== null,
             CompanyPermission::ReverseFinancialPayments, CompanyPermission::ManageCash => $viewsFinance || $managesAgenda,
+            CompanyPermission::ViewClients, CompanyPermission::CreateClients, CompanyPermission::EditClients, CompanyPermission::DeactivateClients, CompanyPermission::ExportClients, CompanyPermission::ViewClientContacts, CompanyPermission::ViewLapsedClients => $hasPatients,
+            CompanyPermission::ViewServices, CompanyPermission::ManageServices, CompanyPermission::ViewServicePrices, CompanyPermission::ViewProfessionals, CompanyPermission::ManageProfessionals => $adminOrManager,
+            CompanyPermission::ViewTattooRequests, CompanyPermission::ManageTattooRequests, CompanyPermission::ViewTattooAiConversations, CompanyPermission::ManageTattooAiConversations => $managesAgenda || $this->professionalId($user, $company) !== null,
+            CompanyPermission::ViewProducts, CompanyPermission::ManageProducts, CompanyPermission::ViewProductCosts, CompanyPermission::ManageSuppliers, CompanyPermission::CreatePurchases, CompanyPermission::CancelPurchases, CompanyPermission::ImportNfe, CompanyPermission::CreateStockAdjustments, CompanyPermission::ViewStockMovements, CompanyPermission::ViewInventory => $adminOrManager,
+            CompanyPermission::ViewSales, CompanyPermission::SellAtPos, CompanyPermission::ApplySaleDiscount, CompanyPermission::CancelSales => $adminOrManager,
+            CompanyPermission::CancelOrders, CompanyPermission::ManageOnlineMenu, CompanyPermission::ManageMenuCategories, CompanyPermission::ManageDiningTables, CompanyPermission::ManageOrderSettings => $adminOrManager,
+            CompanyPermission::OperateFloor, CompanyPermission::CloseFloorTabs => $kitchen,
+            CompanyPermission::ViewReceivables, CompanyPermission::ViewDre, CompanyPermission::ViewCashFlow => $viewsFinance || $role === CompanyRole::Accountant,
+            CompanyPermission::ManageReceivables => $viewsFinance,
+            CompanyPermission::ManageFinancialAccounts, CompanyPermission::ManageTransfers => $role === CompanyRole::CompanyAdmin,
+            CompanyPermission::ManageWhatsAppInstances, CompanyPermission::ManageWhatsAppFlows, CompanyPermission::ManageCampaigns, CompanyPermission::SendCampaigns, CompanyPermission::ManageWhatsAppContacts, CompanyPermission::ImportWhatsAppContacts, CompanyPermission::ManageAutomations => $adminOrManager,
+            CompanyPermission::ViewWhatsAppConversations, CompanyPermission::TakeOverWhatsAppConversations => $role !== null,
+            CompanyPermission::ViewServiceOrders, CompanyPermission::ManageDeviceCompatibility => $role !== null && in_array(CompanyPermission::ManageServiceOrders, CompanyPermission::defaultsForRole($role), true),
+            CompanyPermission::ViewDashboard => $role !== null,
+            CompanyPermission::ManageCompanyProfile => $adminOrManager,
+            CompanyPermission::ManageIntegrations, CompanyPermission::ManageSubscription => $role === CompanyRole::CompanyAdmin,
             default => $viewsFinance,
         };
     }

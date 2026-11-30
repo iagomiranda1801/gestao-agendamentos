@@ -41,7 +41,7 @@ class CompanyTeamService
                 'role' => CompanyRole::from($data['role'])->value,
                 'is_active' => (bool) ($data['membership_active'] ?? true),
                 'permissions' => $this->permissionsPayload($company, CompanyRole::from($data['role']), $data),
-                'access_version' => 2,
+                'access_version' => CompanyPermission::ACCESS_VERSION,
                 'agenda_scope' => $this->scopePayload(CompanyRole::from($data['role']), $data),
             ]);
             $this->linkProfessional($company, $user, $data);
@@ -89,7 +89,7 @@ class CompanyTeamService
                 'role' => $role->value,
                 'is_active' => $active,
                 'permissions' => $this->permissionsPayload($company, $role, $data),
-                'access_version' => 2,
+                'access_version' => CompanyPermission::ACCESS_VERSION,
                 'agenda_scope' => $this->scopePayload($role, $data),
             ]);
             $this->linkProfessional($company, $user, $data);

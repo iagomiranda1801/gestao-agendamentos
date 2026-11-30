@@ -24,6 +24,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -207,10 +208,12 @@ class TeamMemberResource extends Resource
                         $company = Filament::getTenant() instanceof Company ? Filament::getTenant() : null;
                         static::applyPermissionState($set, is_array($state) ? $state : [], $company, updatePermissions: false);
                     }),
-                ...static::permissionGroupComponents(),
+                Grid::make(['default' => 1, 'xl' => 2])
+                    ->schema(static::permissionGroupComponents())
+                    ->columnSpanFull(),
             ])->columnSpanFull()->description('As permissões do papel escolhido aparecem marcadas abaixo. Com o padrão ligado, a lista fica só para consulta.'),
             Section::make('Histórico de acessos')->visibleOn('edit')->schema([
-                Placeholder::make('access_history')->label('?ltimas altera??es')->content(function (?User $record): string {
+                Placeholder::make('access_history')->label('Últimas alterações')->content(function (?User $record): string {
                     if ($record === null) {
                         return 'Nenhuma alteração registrada.';
                     }

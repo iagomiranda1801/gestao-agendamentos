@@ -170,7 +170,11 @@ class CompanyAccessControlTest extends TestCase
         ])->call('create')->assertHasNoFormErrors();
         $user = User::query()->where('email', 'funcionario@example.test')->firstOrFail();
         $this->assertSame($user->id, $professional->fresh()->user_id);
-        $this->assertSame([Permission::ViewAppointments->value], $company->users()->whereKey($user->id)->first()->pivot->permissions);
+        $this->assertSame(
+            app(CompanyPermissionService::class)->profilePermissions(CompanyRole::Employee, $company),
+            $company->users()->whereKey($user->id)->first()->pivot->permissions
+        );
+        $this->assertSame(Permission::ACCESS_VERSION, (int) $company->users()->whereKey($user->id)->first()->pivot->access_version);
         Livewire::test(EditTeamMember::class, ['record' => $user->id])->assertSuccessful()->fillForm([
             'use_role_defaults' => false,
             'permissions' => [],
@@ -318,9 +322,12 @@ class CompanyAccessControlTest extends TestCase
         $user = $this->accessUser($company, CompanyRole::Accountant, [Permission::ViewFinancial->value, Permission::ViewFinancialReports->value], 'all');
         $company->users()->updateExistingPivot($user->id, ['is_active' => false]);
         $this->authenticateForAppTenant($admin, $company);
+        $expected = app(CompanyPermissionService::class)->configuredPermissions($user, $company);
         Livewire::test(EditTeamMember::class, ['record' => $user->id])
-            ->assertFormSet(['permissions' => [Permission::ViewFinancialReports->value, Permission::ViewFinancial->value]])
+            ->assertFormSet(['permissions' => $expected])
             ->fillForm(['membership_active' => true])->call('save')->assertHasNoFormErrors();
+        $this->assertContains(Permission::ViewFinancial->value, $expected);
+        $this->assertContains(Permission::ViewFinancialReports->value, $expected);
         $this->assertTrue(app(CompanyPermissionService::class)->allows($user, $company, Permission::ViewFinancial));
         $this->assertTrue(app(CompanyPermissionService::class)->allows($user, $company, Permission::ViewFinancialReports));
     }
