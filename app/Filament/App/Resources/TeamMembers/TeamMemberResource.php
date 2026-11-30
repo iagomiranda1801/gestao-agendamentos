@@ -130,7 +130,7 @@ class TeamMemberResource extends Resource
         $company = Filament::getTenant() instanceof Company ? Filament::getTenant() : null;
 
         return $schema->columns(['default' => 1, 'lg' => 2])->components([
-            Section::make('Dados do usu?rio')->schema([
+            Section::make('Dados do usuário')->schema([
                 TextInput::make('name')->label('Nome')->required()->maxLength(255),
                 TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255),
                 TextInput::make('password')
@@ -146,7 +146,7 @@ class TeamMemberResource extends Resource
                     ->options(fn (): array => CompanyRole::options(Filament::getTenant() instanceof Company ? Filament::getTenant() : null))
                     ->required()
                     ->live()
-                    ->helperText('Ao escolher o papel, as permiss?es padr?o aparecem na hora.')
+                    ->helperText('Ao escolher o papel, as permissões padrão aparecem na hora.')
                     ->afterStateUpdated(function (?string $state, Set $set): void {
                         $role = CompanyRole::tryFrom($state ?? '');
                         $company = Filament::getTenant() instanceof Company ? Filament::getTenant() : null;
@@ -157,7 +157,7 @@ class TeamMemberResource extends Resource
                 Toggle::make('membership_active')->label('Acesso ativo')->default(true),
                 Select::make('agenda_scope')
                     ->label('Quais agendas pode acessar?')
-                    ->options(['own' => 'Somente a pr?pria agenda', 'all' => 'Todas as agendas da empresa'])
+                    ->options(['own' => 'Somente a própria agenda', 'all' => 'Todas as agendas da empresa'])
                     ->default('own')
                     ->required()
                     ->live()
@@ -167,15 +167,15 @@ class TeamMemberResource extends Resource
                     ->searchable()
                     ->preload()
                     ->options(fn (): array => Professional::query()->where('company_id', Filament::getTenant()?->getKey())->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
-                    ->helperText('Para ver a pr?pria agenda, vincule um profissional ativo. Sem v?nculo, a agenda ficar? bloqueada.')
+                    ->helperText('Para ver a própria agenda, vincule um profissional ativo. Sem vínculo, a agenda ficará bloqueada.')
                     ->visible(fn (Get $get): bool => $get('agenda_scope') === 'own' && (Filament::getTenant() instanceof Company && app(CompanyModuleService::class)->hasModule(Filament::getTenant(), CompanyModule::Scheduling))),
             ])->columns(1),
-            Section::make('Permiss?es')->schema([
+            Section::make('Permissões')->schema([
                 Toggle::make('use_role_defaults')
-                    ->label('Usar permiss?es padr?o do papel')
+                    ->label('Usar permissões padrão do papel')
                     ->default(true)
                     ->live()
-                    ->helperText('Deixe ligado para aplicar o padr?o do papel. Desative para ajustar a partir dessas permiss?es.')
+                    ->helperText('Deixe ligado para aplicar o padrão do papel. Desative para ajustar a partir dessas permissões.')
                     ->afterStateUpdated(function (bool $state, Get $get, Set $set): void {
                         $role = CompanyRole::tryFrom((string) $get('role'));
                         $company = Filament::getTenant() instanceof Company ? Filament::getTenant() : null;
@@ -188,11 +188,11 @@ class TeamMemberResource extends Resource
                     ->label('O que este papel libera')
                     ->content(function (Get $get) use ($company): string {
                         if (! $company instanceof Company) {
-                            return 'Escolha um papel para ver as permiss?es que ele libera.';
+                            return 'Escolha um papel para ver as permissões que ele libera.';
                         }
                         $role = CompanyRole::tryFrom((string) $get('role'));
                         if ($role === null) {
-                            return 'Escolha um papel para ver as permiss?es que ele libera.';
+                            return 'Escolha um papel para ver as permissões que ele libera.';
                         }
                         $permissions = (bool) $get('use_role_defaults')
                             ? static::permissionsForRole($role, $company)
@@ -208,11 +208,11 @@ class TeamMemberResource extends Resource
                         static::applyPermissionState($set, is_array($state) ? $state : [], $company, updatePermissions: false);
                     }),
                 ...static::permissionGroupComponents(),
-            ])->columnSpanFull()->description('As permiss?es do papel escolhido aparecem marcadas abaixo. Com o padr?o ligado, a lista fica s? para consulta.'),
-            Section::make('Hist?rico de acessos')->visibleOn('edit')->schema([
+            ])->columnSpanFull()->description('As permissões do papel escolhido aparecem marcadas abaixo. Com o padrão ligado, a lista fica só para consulta.'),
+            Section::make('Histórico de acessos')->visibleOn('edit')->schema([
                 Placeholder::make('access_history')->label('?ltimas altera??es')->content(function (?User $record): string {
                     if ($record === null) {
-                        return 'Nenhuma altera??o registrada.';
+                        return 'Nenhuma alteração registrada.';
                     }
 
                     return AdminAuditLog::query()->where('company_id', Filament::getTenant()?->getKey())
@@ -225,13 +225,13 @@ class TeamMemberResource extends Resource
                             $added = array_map(fn (string $key): string => $labels[$key] ?? $key, array_diff($after, $before));
                             $removed = array_map(fn (string $key): string => $labels[$key] ?? $key, array_diff($before, $after));
 
-                            return $log->occurred_at->timezone(Filament::getTenant()?->timezone ?? 'America/Sao_Paulo')->format('d/m/Y H:i').' ? '.$log->actor_name
-                                .' ? Perfil: '.(CompanyRole::tryFrom($log->after['role'] ?? '')?->label(Filament::getTenant()) ?? '?').' ? Ativo: '.(($log->after['is_active'] ?? false) ? 'Sim' : 'N?o')
-                                .' ? Agenda: '.match ($log->after['agenda_scope'] ?? null) {
-                                    'all' => 'Todas da empresa', 'own' => 'Somente a pr?pria', default => 'Padr?o do perfil'
+                            return $log->occurred_at->timezone(Filament::getTenant()?->timezone ?? 'America/Sao_Paulo')->format('d/m/Y H:i').' · '.$log->actor_name
+                                .' · Perfil: '.(CompanyRole::tryFrom($log->after['role'] ?? '')?->label(Filament::getTenant()) ?? '—').' · Ativo: '.(($log->after['is_active'] ?? false) ? 'Sim' : 'Não')
+                                .' · Agenda: '.match ($log->after['agenda_scope'] ?? null) {
+                                    'all' => 'Todas da empresa', 'own' => 'Somente a própria', default => 'Padrão do perfil'
                                 }
-                            .' ? Adicionadas: '.(implode(', ', $added) ?: 'nenhuma').' ? Removidas: '.(implode(', ', $removed) ?: 'nenhuma');
-                        })->implode("\n\n") ?: 'Nenhuma altera??o registrada.';
+                            .' · Adicionadas: '.(implode(', ', $added) ?: 'nenhuma').' · Removidas: '.(implode(', ', $removed) ?: 'nenhuma');
+                        })->implode("\n\n") ?: 'Nenhuma alteração registrada.';
                 }),
             ])->columnSpanFull(),
         ]);
