@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Company;
 
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyPermission as Permission;
 use App\Enums\CompanyRole;
 use App\Filament\App\Pages\CalendarPage;
@@ -36,6 +37,7 @@ use App\Services\Financial\PayableService;
 use App\Services\Scheduling\AppointmentService;
 use App\Services\Scheduling\AppointmentStatusService;
 use App\Services\Scheduling\ScheduleBlockService;
+use Filament\Support\Enums\Width;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -170,7 +172,9 @@ class CompanyAccessControlTest extends TestCase
         $this->assertSame($user->id, $professional->fresh()->user_id);
         $this->assertSame([Permission::ViewAppointments->value], $company->users()->whereKey($user->id)->first()->pivot->permissions);
         Livewire::test(EditTeamMember::class, ['record' => $user->id])->assertSuccessful()->fillForm([
-            'use_role_defaults' => false, 'permissions' => [],
+            'use_role_defaults' => false,
+            'permissions' => [],
+            'permission_groups' => Permission::splitIntoGroups($company, []),
         ])->call('save')->assertHasNoFormErrors();
         $logs = AdminAuditLog::query()->where('company_id', $company->id)->where('subject_id', $user->id)->get();
         $this->assertCount(2, $logs);
@@ -372,10 +376,14 @@ class CompanyAccessControlTest extends TestCase
         Livewire::test(EditTeamMember::class, ['record' => $member->id])
             ->assertSuccessful()
             ->assertFormFieldExists('permissions')
-            ->assertFormFieldIsVisible('permissions')
+            ->assertFormFieldIsVisible('permission_groups.scheduling')
             ->fillForm([
                 'use_role_defaults' => false,
                 'permissions' => [Permission::ManagePermissions->value, Permission::ViewAppointments->value],
+                'permission_groups' => [
+                    'scheduling' => [Permission::ViewAppointments->value],
+                    'settings' => [Permission::ManagePermissions->value],
+                ],
                 'role' => CompanyRole::Employee->value,
             ])
             ->call('save')
@@ -448,5 +456,55 @@ class CompanyAccessControlTest extends TestCase
         $this->assertFalse($created->is_super_admin);
         $this->assertFalse($created->isPlatformAdmin());
         $this->assertFalse(app(CompanyPermissionService::class)->allows($created, $company, Permission::ManagePermissions));
+    }
+
+    public function test_selecting_a_role_shows_default_permissions_immediately(): void
+    {
+        $company = $this->createCompany();
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+        $expected = app(CompanyPermissionService::class)->profilePermissions(CompanyRole::Receptionist, $company);
+        $summary = CompanyPermission::summaryText($expected, $company);
+
+        $component = Livewire::test(CreateTeamMember::class)->assertSuccessful();
+        $this->assertSame(Width::Full, $component->instance()->getMaxContentWidth());
+
+        $component->fillForm(['role' => CompanyRole::Receptionist->value])
+            ->set('data.role', CompanyRole::Receptionist->value)
+            ->assertFormSet([
+                'use_role_defaults' => true,
+                'agenda_scope' => 'all',
+                'permissions' => $expected,
+            ])
+            ->assertFormFieldIsVisible('permission_groups.scheduling')
+            ->assertFormFieldIsDisabled('permission_groups.scheduling')
+            ->assertSee($summary);
+
+        $component->set('data.use_role_defaults', false)
+            ->assertFormFieldIsEnabled('permission_groups.scheduling')
+            ->assertFormSet(['permissions' => $expected, 'use_role_defaults' => false])
+            ->assertSee($summary);
+    }
+
+    public function test_saving_with_role_defaults_stores_the_profile_permissions(): void
+    {
+        $company = $this->createCompany();
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+        $expected = app(CompanyPermissionService::class)->profilePermissions(CompanyRole::Receptionist, $company);
+
+        Livewire::test(CreateTeamMember::class)->fillForm([
+            'name' => 'Recepcionista',
+            'email' => 'recepcao-padrao@example.test',
+            'password' => 'password123',
+            'role' => CompanyRole::Receptionist->value,
+            'membership_active' => true,
+            'use_role_defaults' => true,
+        ])->call('create')->assertHasNoFormErrors();
+
+        $user = User::query()->where('email', 'recepcao-padrao@example.test')->firstOrFail();
+        $this->assertEqualsCanonicalizing($expected, $company->users()->whereKey($user->id)->first()->pivot->permissions);
+        $this->assertFalse($user->is_super_admin);
+        $this->assertNotContains(Permission::ManagePermissions->value, $company->users()->whereKey($user->id)->first()->pivot->permissions);
     }
 }
