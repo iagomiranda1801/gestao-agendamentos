@@ -13,6 +13,7 @@ use App\Enums\StockDocumentType;
 use App\Filament\App\Pages\CalendarPage;
 use App\Filament\App\Pages\InventoryPosition;
 use App\Filament\App\Pages\LapsedClientsPage;
+use App\Filament\App\Pages\NoShowClientsPage;
 use App\Filament\App\Pages\PointOfSalePage;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Attendances\AttendanceResource;
@@ -145,6 +146,26 @@ class OperationalDashboardAggregator
                 ->count();
 
             $cards[] = $this->card('Atendimentos', (string) $completedToday, 'Finalizados hoje', 'success', AttendanceResource::getUrl());
+
+            if (NoShowClientsPage::canAccess()) {
+                $monthAbsences = Appointment::query()
+                    ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
+                    ->where('company_id', $company->getKey())
+                    ->where('status', AppointmentStatus::NoShow)
+                    ->where('start_at', '>=', CompanyDateTime::nowLocal($company)->startOfMonth()->utc())
+                    ->where('start_at', '<=', now());
+
+                $absenceCount = (clone $monthAbsences)->count();
+                $clientCount = (clone $monthAbsences)->distinct()->count('client_id');
+
+                $cards[] = $this->card(
+                    'Faltas no mês',
+                    (string) $absenceCount,
+                    $clientCount.' cliente(s) não compareceram · Ver relatório',
+                    $absenceCount > 0 ? 'danger' : 'success',
+                    NoShowClientsPage::getUrl(),
+                );
+            }
         }
 
         if ($this->has($modules, CompanyModule::Finance)) {
