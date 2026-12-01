@@ -37,7 +37,8 @@ class NfeProductMatcher
             ->where('company_id', $company->getKey())
             ->active()
             ->tracksStock()
-            ->get(['id', 'name', 'barcode']);
+            ->with('measurementUnit')
+            ->get(['id', 'name', 'barcode', 'measurement_unit_id']);
 
         $byBarcode = [];
 
@@ -118,10 +119,38 @@ class NfeProductMatcher
         }
 
         if ($best !== null && $bestScore >= 80) {
-            return $this->result(self::SOURCE_NAME, (int) $best->getKey(), '1', $bestScore);
+            $factor = $best->measurementUnit?->code === 'unit' ? $this->suggestedFactor($item) : '1';
+
+            return $this->result(self::SOURCE_NAME, (int) $best->getKey(), $factor, $bestScore);
         }
 
-        return $this->result(self::SOURCE_NONE, null);
+        return $this->result(self::SOURCE_NONE, null, $this->suggestedFactor($item));
+    }
+
+    /** Suggest individual units only when the XML or description identifies the package contents. */
+    public function suggestedFactor(array $item): string
+    {
+        $unit = Str::upper(trim((string) ($item['unit'] ?? '')));
+        $taxUnit = Str::upper(trim((string) ($item['unit_tax'] ?? '')));
+        $packages = ['CX', 'CAIXA', 'PCT', 'PACOTE', 'PC', 'FD', 'FARDO'];
+
+        if (in_array($unit, $packages, true) && in_array($taxUnit, ['UN', 'UND', 'UNID', 'UNIDADE'], true)) {
+            $factor = $this->taxFactor($item);
+
+            if (bccomp($factor, '1', 4) > 0) {
+                return $factor;
+            }
+        }
+
+        $name = Str::upper(Str::ascii((string) ($item['name'] ?? '')));
+        if (in_array($unit, $packages, true) && (
+            preg_match('/\b(?:C\s*\/\s*|COM\s+|CONTEM\s+)(\d{1,5})\s*(?:UN(?:ID(?:ADES?)?)?|PCS|PECAS)\b/', $name, $match)
+            || preg_match('/\b(?:CX|CAIXA|PCT|PACOTE)\s*(?:C\s*\/\s*|COM\s+)?(\d{1,5})\b/', $name, $match)
+        )) {
+            return $this->factor($match[1]);
+        }
+
+        return '1';
     }
 
     /**

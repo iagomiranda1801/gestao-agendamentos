@@ -83,7 +83,7 @@
                 @endif
             </x-filament::section>
 
-            <x-filament::section heading="3. Itens da nota" description="Para cada item, escolha o produto do estoque, cadastre um novo ou ignore. O fator de conversão multiplica a quantidade da nota (ex.: 1 caixa com 12 latas = fator 12).">
+            <x-filament::section heading="3. Itens da nota" description="Escolha o produto ou cadastre um novo e informe o tipo. Confira a conversão: 1 caixa com 100 luvas = fator 100 = 100 unidades no estoque. As sugestões podem ser ajustadas antes de importar.">
                 <div class="space-y-4">
                     @foreach ($invoice['items'] as $item)
                         @php
@@ -152,13 +152,34 @@
                                         </x-filament::input.wrapper>
                                     </div>
                                     <div>
+                                        <label class="text-sm font-medium">Tipo do produto *</label>
+                                        <x-filament::input.wrapper>
+                                            <x-filament::input.select wire:model.live="rows.{{ $i }}.new_type" required>
+                                                <option value="">Selecione o tipo…</option>
+                                                @foreach (\App\Enums\ProductType::options() as $type => $typeLabel)
+                                                    <option value="{{ $type }}">{{ $typeLabel }}</option>
+                                                @endforeach
+                                            </x-filament::input.select>
+                                        </x-filament::input.wrapper>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm font-medium">Unidade no estoque</label>
+                                        <x-filament::input.wrapper>
+                                            <x-filament::input.select wire:model.live="rows.{{ $i }}.new_measurement_unit_id">
+                                                @foreach ($measurementUnits as $unitId => $unitName)
+                                                    <option value="{{ $unitId }}">{{ $unitName }}</option>
+                                                @endforeach
+                                            </x-filament::input.select>
+                                        </x-filament::input.wrapper>
+                                    </div>
+                                    <div>
                                         <label class="text-sm font-medium">Código de barras</label>
                                         <x-filament::input.wrapper>
                                             <x-filament::input type="text" wire:model="rows.{{ $i }}.new_barcode" />
                                         </x-filament::input.wrapper>
                                     </div>
                                     <div>
-                                        <label class="text-sm font-medium">Preço de venda (opcional)</label>
+                                        <label class="text-sm font-medium">Preço de venda (obrigatório para venda)</label>
                                         <x-filament::input.wrapper>
                                             <x-filament::input type="text" inputmode="decimal" placeholder="0,00" wire:model="rows.{{ $i }}.new_sale_price" />
                                         </x-filament::input.wrapper>
@@ -182,6 +203,7 @@
                                     </label>
                                     @if ($preview)
                                         <span class="text-gray-600 dark:text-gray-300">
+                                            {{ $fmt($item['quantity'], 4) }} {{ $item['unit'] }} × {{ $row['factor'] ?? '1' }} =
                                             Entra no estoque: <strong>{{ $fmt($preview['quantity'], 4) }}</strong>
                                             a R$ {{ $fmt($preview['unit_cost'], 4) }} cada
                                         </span>

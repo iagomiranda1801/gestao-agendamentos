@@ -3,6 +3,7 @@
 namespace Tests\Feature\Nfe;
 
 use App\Enums\CompanyRole;
+use App\Enums\ProductType;
 use App\Filament\App\Pages\ImportNfePage;
 use App\Filament\App\Resources\Purchases\Pages\ListPurchases;
 use App\Models\Company;
@@ -84,6 +85,7 @@ class ImportNfePageTest extends TestCase
             ->assertSee('CERVEJA PILSEN LATA 350ML CX 12');
 
         $page->set('rows.2.new_name', 'Refrigerante Cola 2L')
+            ->set('rows.2.new_type', 'consumable')
             ->call('confirmImport')
             ->assertHasNoErrors()
             ->assertRedirect();
@@ -105,6 +107,7 @@ class ImportNfePageTest extends TestCase
         Livewire::test(ImportNfePage::class)
             ->fillForm(['xml' => $this->xmlFile()])
             ->call('readXml')
+            ->set('rows.2.new_type', 'consumable')
             ->call('confirmImport')
             ->assertRedirect();
 
@@ -115,6 +118,41 @@ class ImportNfePageTest extends TestCase
             ->assertSet('step', 'upload');
 
         $this->assertSame(1, StockDocument::query()->whereNotNull('nfe_access_key')->count());
+    }
+
+    public function test_new_glove_box_requires_type_and_imports_one_hundred_units(): void
+    {
+        [$company] = $this->setupTenant();
+        $this->createTrackedProduct($company, ['name' => 'Outro produto']);
+        $xml = str_replace(
+            ['CERVEJA PILSEN LATA 350ML CX 12', '<qCom>10.0000</qCom>', '<qTrib>120.0000</qTrib>'],
+            ['LUVA DESCARTAVEL CX 100', '<qCom>1.0000</qCom>', '<qTrib>100.0000</qTrib>'],
+            (string) file_get_contents(base_path('tests/fixtures/nfe/nfe_proc_cerveja.xml')),
+        );
+
+        $page = Livewire::test(ImportNfePage::class)
+            ->fillForm(['xml' => UploadedFile::fake()->createWithContent('luvas.xml', $xml)])
+            ->call('readXml')
+            ->assertHasNoErrors()
+            ->assertSet('rows.1.factor', '100')
+            ->assertSet('rows.1.new_type', '')
+            ->assertSee('Tipo do produto')
+            ->set('rows.2.action', 'ignore')
+            ->call('confirmImport')
+            ->assertHasErrors(['import'])
+            ->assertNoRedirect();
+
+        $this->assertSame(0, StockDocument::query()->count());
+        $page->set('rows.1.new_type', 'consumable')
+            ->call('confirmImport')
+            ->assertHasNoErrors()
+            ->assertRedirect();
+
+        $product = Product::query()->where('company_id', $company->getKey())->where('name', 'LUVA DESCARTAVEL CX 100')->firstOrFail();
+        $this->assertSame(ProductType::Consumable, $product->type);
+        $this->assertFalse($product->is_sellable);
+        $this->assertSame('100.0000', (string) InventoryBalance::query()->where('product_id', $product->getKey())->value('quantity_on_hand'));
+        $this->assertSame('3.800000', (string) $product->reference_unit_cost);
     }
 
     public function test_page_rejects_malicious_xml(): void

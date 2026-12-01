@@ -207,6 +207,8 @@ class ImportNfePage extends Page
                 'remember' => (bool) ($row['remember'] ?? true),
                 'new' => [
                     'name' => $row['new_name'] ?? null,
+                    'type' => $row['new_type'] ?? null,
+                    'measurement_unit_id' => $row['new_measurement_unit_id'] ?? null,
                     'barcode' => $row['new_barcode'] ?? null,
                     'sale_price' => $row['new_sale_price'] ?? null,
                     'menu_category' => $row['new_category'] ?? null,
@@ -327,7 +329,11 @@ class ImportNfePage extends Page
                 'factor' => $match['factor'],
                 'remember' => true,
                 'new_name' => $item['name'],
-                'new_barcode' => $item['ean'] ?? $item['ean_tax'] ?? '',
+                'new_type' => '',
+                'new_measurement_unit_id' => app(NfeImportService::class)->defaultUnitId((string) $item['unit']),
+                'new_barcode' => bccomp($match['factor'], '1', 4) !== 0
+                    ? ($item['ean_tax'] ?? '')
+                    : ($item['ean'] ?? $item['ean_tax'] ?? ''),
                 'new_sale_price' => '',
                 'new_category' => '',
             ];

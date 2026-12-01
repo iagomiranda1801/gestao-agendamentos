@@ -401,6 +401,12 @@ class NfeImportService
     protected function createProduct(Company $company, array $item, array $new, string $unitCost, string $label): Product
     {
         $name = trim((string) ($new['name'] ?? '')) ?: trim((string) $item['name']);
+        $type = ProductType::tryFrom((string) ($new['type'] ?? ''));
+
+        if ($type === null) {
+            throw ValidationException::withMessages(['items' => "{$label}: escolha o tipo do produto (venda, consumo ou material operacional)."]);
+        }
+
         $salePrice = $new['sale_price'] ?? null;
         $salePrice = is_string($salePrice) ? str_replace(',', '.', trim($salePrice)) : $salePrice;
         $salePrice = is_numeric($salePrice) && bccomp((string) $salePrice, '0', 2) > 0
@@ -410,7 +416,7 @@ class NfeImportService
         $payload = [
             'name' => Str::limit($name, 255, ''),
             'barcode' => filled($new['barcode'] ?? null) ? preg_replace('/\D+/', '', (string) $new['barcode']) ?: null : null,
-            'type' => bccomp($salePrice, '0', 2) > 0 ? ProductType::Sale->value : ProductType::Consumable->value,
+            'type' => $type->value,
             'measurement_unit_id' => $this->resolveUnitId($new['measurement_unit_id'] ?? null, (string) $item['unit']),
             'reference_unit_cost' => $unitCost,
             'sale_price' => $salePrice,
@@ -421,7 +427,7 @@ class NfeImportService
 
         $category = trim((string) ($new['menu_category'] ?? ''));
 
-        if ($category !== '' && bccomp($salePrice, '0', 2) > 0 && $this->modules->hasModule($company, CompanyModule::Orders)) {
+        if ($category !== '' && $type === ProductType::Sale && $this->modules->hasModule($company, CompanyModule::Orders)) {
             $payload['online_order_category'] = $category;
         }
 

@@ -4,6 +4,7 @@ namespace Tests\Feature\Nfe;
 
 use App\Enums\CompanyRole;
 use App\Enums\PayableStatus;
+use App\Enums\ProductType;
 use App\Models\Company;
 use App\Models\InventoryBalance;
 use App\Models\Payable;
@@ -83,6 +84,18 @@ class NfeImportServiceTest extends TestCase
         $matches = app(NfeProductMatcher::class)->matchAll($company, null, $this->invoice()['items']);
 
         $this->assertSame(NfeProductMatcher::SOURCE_NONE, $matches[2]['source']);
+    }
+
+    public function test_package_suggestions_do_not_confuse_weight_or_existing_unit_quantities(): void
+    {
+        $matcher = app(NfeProductMatcher::class);
+        $base = ['name' => 'LUVA DESCARTAVEL', 'unit' => 'CX', 'quantity' => '1', 'unit_tax' => 'UN', 'quantity_tax' => '100'];
+
+        $this->assertSame('100', $matcher->suggestedFactor($base));
+        $this->assertSame('100', $matcher->suggestedFactor(array_replace($base, ['name' => 'LUVA CX C/100', 'quantity_tax' => '1', 'unit_tax' => 'CX'])));
+        $this->assertSame('100', $matcher->suggestedFactor(array_replace($base, ['name' => 'LUVA C/100 UNIDADES', 'quantity_tax' => null])));
+        $this->assertSame('1', $matcher->suggestedFactor(array_replace($base, ['name' => 'CREME 100 G', 'unit_tax' => 'G'])));
+        $this->assertSame('1', $matcher->suggestedFactor(array_replace($base, ['name' => 'LUVA CX C/100', 'unit' => 'UN', 'quantity' => '100'])));
     }
 
     public function test_matcher_suggests_by_similar_name_only_when_close(): void
@@ -270,7 +283,7 @@ class NfeImportServiceTest extends TestCase
             2 => [
                 'action' => 'create',
                 'factor' => '1',
-                'new' => ['name' => 'Cola 2L', 'barcode' => '7890001112223', 'sale_price' => '12,50'],
+                'new' => ['name' => 'Cola 2L', 'type' => 'sale', 'barcode' => '7890001112223', 'sale_price' => '12,50'],
             ],
         ]);
 
@@ -285,6 +298,29 @@ class NfeImportServiceTest extends TestCase
         $this->assertSame(1, SupplierProductMapping::query()->where('product_id', $product->getKey())->count());
     }
 
+    public function test_import_respects_explicit_product_type_instead_of_inferring_from_price(): void
+    {
+        $company = $this->makeCompany();
+        $user = $this->admin($company);
+        $this->createTrackedProduct($company);
+
+        foreach (ProductType::cases() as $index => $type) {
+            $invoice = $this->invoice();
+            $invoice['access_key'] = substr($invoice['access_key'], 0, -1).$index;
+            $result = app(NfeImportService::class)->import($company, $user, $invoice, [
+                2 => ['action' => 'create', 'factor' => '1', 'new' => [
+                    'name' => 'Produto '.$type->value,
+                    'type' => $type->value,
+                    'sale_price' => '12.50',
+                ]],
+            ]);
+
+            $product = $result->document->items()->firstOrFail()->product;
+            $this->assertSame($type, $product->type);
+            $this->assertSame($type === ProductType::Sale, $product->is_sellable);
+        }
+    }
+
     public function test_duplicate_product_name_on_create_is_reported_with_item_label(): void
     {
         $company = $this->makeCompany();
@@ -293,7 +329,7 @@ class NfeImportServiceTest extends TestCase
 
         try {
             app(NfeImportService::class)->import($company, $user, $this->invoice(), [
-                2 => ['action' => 'create', 'factor' => '1', 'new' => ['name' => 'Cola 2L']],
+                2 => ['action' => 'create', 'factor' => '1', 'new' => ['name' => 'Cola 2L', 'type' => 'consumable']],
             ]);
             $this->fail('Deveria recusar nome duplicado.');
         } catch (ValidationException $exception) {
