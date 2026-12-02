@@ -91,25 +91,31 @@ class ViewClinicalEntry extends ViewRecord
                 TextEntry::make('finalized_at')->label('Finalizada em')->dateTime('d/m/Y H:i', timezone: $timezone)->placeholder('—'),
             ])->columns(3),
             Section::make('Registro clínico')->schema([
-                TextEntry::make('chief_complaint')->label('Queixa / relato')->placeholder('—'),
-                TextEntry::make('clinical_assessment')->label('Avaliação clínica')->placeholder('—'),
-                TextEntry::make('procedure_performed')->label('Procedimento / conduta')->placeholder('—'),
+                self::clinicalText('chief_complaint', 'Queixa / relato'),
+                self::clinicalText('clinical_assessment', 'Avaliação clínica'),
+                self::clinicalText('procedure_performed', 'Procedimento / conduta'),
                 TextEntry::make('teeth')->label('Dentes envolvidos')->placeholder('—')->visible($dental),
-                TextEntry::make('materials_medications')->label('Materiais e medicamentos')->placeholder('—'),
-                TextEntry::make('anesthetic')->label('Anestésico e quantidade')->placeholder('—')->visible($dental),
-                TextEntry::make('complications')->label('Intercorrências')->placeholder('—'),
-                TextEntry::make('guidance')->label('Orientações fornecidas')->placeholder('—'),
-                TextEntry::make('next_steps')->label('Conduta e próximos passos')->placeholder('—'),
+                self::clinicalText('materials_medications', 'Materiais e medicamentos'),
+                self::clinicalText('anesthetic', 'Anestésico e quantidade')->visible($dental),
+                self::clinicalText('complications', 'Intercorrências'),
+                self::clinicalText('guidance', 'Orientações fornecidas'),
+                self::clinicalText('next_steps', 'Conduta e próximos passos'),
                 TextEntry::make('recommended_return_at')->label('Retorno recomendado')->date('d/m/Y')->placeholder('—'),
             ])->columns(2),
             Section::make('Adendos')->schema([
                 RepeatableEntry::make('addenda')->label('')->placeholder('Nenhum adendo registrado')->schema([
-                    TextEntry::make('reason')->label('Justificativa'),
-                    TextEntry::make('content')->label('Conteúdo'),
+                    self::clinicalText('reason', 'Justificativa'),
+                    self::clinicalText('content', 'Conteúdo'),
                     TextEntry::make('author.name')->label('Autor'),
                     TextEntry::make('recorded_at')->label('Registrado em')->dateTime('d/m/Y H:i', timezone: $timezone),
                 ])->columns(2),
             ]),
         ]);
+    }
+
+    private static function clinicalText(string $name, string $label): TextEntry
+    {
+        return TextEntry::make($name)->label($label)->placeholder('—')
+            ->extraAttributes(['style' => 'white-space: pre-wrap; overflow-wrap: anywhere;']);
     }
 }

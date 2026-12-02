@@ -14,6 +14,8 @@ use App\Filament\App\Resources\ClinicalEntries\Schemas\ClinicalEntryForm;
 use App\Models\DentalClinicalEntry;
 use App\Support\CompanyTerminology;
 use BackedEnum;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -68,7 +70,16 @@ class ClinicalEntryResource extends Resource
             TextColumn::make('procedure_performed')->label('Procedimento')->limit(50)->placeholder('—'),
             TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
         ])->defaultSort('occurred_at', 'desc')
-            ->recordUrl(fn (DentalClinicalEntry $record): string => static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]));
+            ->recordActions([
+                ViewAction::make()
+                    ->label('Visualizar')
+                    ->icon(Heroicon::OutlinedEye)
+                    ->url(fn (DentalClinicalEntry $record): string => static::getUrl('view', ['record' => $record])),
+                EditAction::make()
+                    ->label('Editar')
+                    ->url(fn (DentalClinicalEntry $record): string => static::getUrl('edit', ['record' => $record])),
+            ])
+            ->recordUrl(fn (DentalClinicalEntry $record): string => static::getUrl('view', ['record' => $record]));
     }
 
     public static function getPages(): array

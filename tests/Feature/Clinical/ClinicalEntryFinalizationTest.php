@@ -17,6 +17,7 @@ use App\Models\DentalClinicalEntry;
 use App\Models\Professional;
 use App\Services\Clinical\DentalClinicalEntryService;
 use App\Services\Clinical\DentalClinicSettingService;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -216,14 +217,92 @@ class ClinicalEntryFinalizationTest extends TestCase
         $this->assertSame(1, ClinicalAuditEvent::where('entity_id', $entry->id)->where('action', 'clinical_entry.finalized')->count());
     }
 
-    public function test_list_links_drafts_to_edit_and_finalized_entries_to_view(): void
+    public function test_list_links_drafts_and_finalized_entries_to_view(): void
     {
         [$company, $author, $professional, $client, $draft] = $this->setupEntry();
         $service = app(DentalClinicalEntryService::class);
         $finalized = $service->createDraft($company, $client, $professional, $author, ['clinical_assessment' => 'Finalizada']);
         $service->finalize($company, $finalized, $author);
         $page = Livewire::test(ListClinicalEntries::class);
-        $this->assertSame(ClinicalEntryResource::getUrl('edit', ['record' => $draft]), $page->instance()->getTable()->getRecordUrl($draft));
+        $this->assertSame(ClinicalEntryResource::getUrl('view', ['record' => $draft]), $page->instance()->getTable()->getRecordUrl($draft));
         $this->assertSame(ClinicalEntryResource::getUrl('view', ['record' => $finalized]), $page->instance()->getTable()->getRecordUrl($finalized));
+    }
+
+    public function test_list_provides_explicit_view_links_and_only_allows_authorized_draft_editing(): void
+    {
+        [$company, $author, $professional, $client, $draft] = $this->setupEntry();
+        $service = app(DentalClinicalEntryService::class);
+        $finalized = $service->createDraft($company, $client, $professional, $author, ['clinical_assessment' => 'Finalizada']);
+        $service->finalize($company, $finalized, $author);
+
+        Livewire::test(ListClinicalEntries::class)
+            ->assertActionVisible(TestAction::make('view')->table($draft))
+            ->assertActionHasUrl(TestAction::make('view')->table($draft), ClinicalEntryResource::getUrl('view', ['record' => $draft]))
+            ->assertActionVisible(TestAction::make('edit')->table($draft))
+            ->assertActionHasUrl(TestAction::make('edit')->table($draft), ClinicalEntryResource::getUrl('edit', ['record' => $draft]))
+            ->assertActionVisible(TestAction::make('view')->table($finalized))
+            ->assertActionHidden(TestAction::make('edit')->table($finalized));
+
+        $viewer = $this->createCompanyUser($company, role: CompanyRole::Dentist);
+        $company->users()->updateExistingPivot($viewer->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::ViewClinicalRecords->value],
+        ]);
+        $this->authenticateForAppTenant($viewer, $company);
+        Livewire::test(ListClinicalEntries::class)
+            ->assertActionVisible(TestAction::make('view')->table($draft))
+            ->assertActionVisible(TestAction::make('view')->table($finalized))
+            ->assertActionHidden(TestAction::make('edit')->table($draft))
+            ->assertActionHidden(TestAction::make('edit')->table($finalized));
+    }
+
+    public function test_consultation_displays_complete_multiline_content_without_mutating_draft_or_finalized_record(): void
+    {
+        [$company, $author, , , $entry] = $this->setupEntry();
+        $content = [
+            'chief_complaint' => "Queixa completa\nSegundo parágrafo do relato",
+            'clinical_assessment' => str_repeat('Avaliação detalhada. ', 60).'Fim da avaliação completa.',
+            'procedure_performed' => 'Procedimento completo para consulta',
+            'materials_medications' => "Material utilizado\nMedicamento utilizado",
+            'complications' => 'Intercorrência completa para consulta',
+            'guidance' => '<script>alert("texto clínico")</script>',
+            'next_steps' => "Primeiro passo\nSegundo passo",
+            'recommended_return_at' => '2027-01-10',
+        ];
+        $service = app(DentalClinicalEntryService::class);
+        $service->updateDraft($company, $entry, $author, $content);
+
+        foreach (['draft', 'finalized'] as $status) {
+            if ($status === 'finalized') {
+                $service->finalize($company, $entry, $author);
+            }
+            $snapshot = $entry->fresh()->getRawOriginal();
+            $auditCount = ClinicalAuditEvent::where('entity_id', $entry->id)->count();
+            $response = $this->get(ClinicalEntryResource::getUrl('view', ['record' => $entry]))->assertOk();
+            foreach (array_diff_key($content, ['recommended_return_at' => true]) as $text) {
+                $response->assertSee($text);
+            }
+            $response->assertSee('10/01/2027')
+                ->assertSee('white-space: pre-wrap; overflow-wrap: anywhere;', escape: false)
+                ->assertDontSee($content['guidance'], escape: false)
+                ->assertDontSee('data.clinical_assessment', escape: false);
+            $this->assertSame($snapshot, $entry->fresh()->getRawOriginal());
+            $this->assertSame($auditCount + 1, ClinicalAuditEvent::where('entity_id', $entry->id)->count());
+        }
+    }
+
+    public function test_dental_fields_are_only_displayed_for_dental_profile(): void
+    {
+        [$company, $author, , , $entry] = $this->setupEntry();
+        $company->update(['business_profile' => CompanyProfile::DentalClinic]);
+        app(DentalClinicalEntryService::class)->updateDraft($company, $entry, $author, [
+            'teeth' => ['11', '12'], 'anesthetic' => 'Anestésico específico para consulta',
+        ]);
+        $this->get(ClinicalEntryResource::getUrl('view', ['record' => $entry]))->assertOk()
+            ->assertSee('Dentes envolvidos')->assertSee('Anestésico específico para consulta');
+
+        $company->update(['business_profile' => CompanyProfile::Clinic]);
+        $this->get(ClinicalEntryResource::getUrl('view', ['record' => $entry]))->assertOk()
+            ->assertDontSee('Dentes envolvidos')->assertDontSee('Anestésico específico para consulta');
     }
 }
