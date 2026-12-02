@@ -9,6 +9,7 @@ use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\ClinicalEntries\Pages\CreateClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Pages\EditClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Pages\ListClinicalEntries;
+use App\Filament\App\Resources\ClinicalEntries\Pages\ViewClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Schemas\ClinicalEntryForm;
 use App\Models\DentalClinicalEntry;
 use App\Support\CompanyTerminology;
@@ -66,7 +67,8 @@ class ClinicalEntryResource extends Resource
             TextColumn::make('professional.name')->label(CompanyTerminology::professional())->searchable(),
             TextColumn::make('procedure_performed')->label('Procedimento')->limit(50)->placeholder('—'),
             TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
-        ])->defaultSort('occurred_at', 'desc');
+        ])->defaultSort('occurred_at', 'desc')
+            ->recordUrl(fn (DentalClinicalEntry $record): string => static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]));
     }
 
     public static function getPages(): array
@@ -74,6 +76,7 @@ class ClinicalEntryResource extends Resource
         return [
             'index' => ListClinicalEntries::route('/'),
             'create' => CreateClinicalEntry::route('/create'),
+            'view' => ViewClinicalEntry::route('/{record}'),
             'edit' => EditClinicalEntry::route('/{record}/edit'),
         ];
     }

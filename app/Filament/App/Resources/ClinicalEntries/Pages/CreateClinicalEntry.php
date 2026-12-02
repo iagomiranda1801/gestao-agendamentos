@@ -3,12 +3,12 @@
 namespace App\Filament\App\Resources\ClinicalEntries\Pages;
 
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
+use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\Professional;
 use App\Services\Clinical\DentalClinicalEntryService;
 use Filament\Facades\Filament;
-use App\Filament\App\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
 class CreateClinicalEntry extends CreateRecord
@@ -21,6 +21,11 @@ class CreateClinicalEntry extends CreateRecord
         if ($clientId = request()->integer('client_id')) {
             $this->form->fill(array_merge($this->data ?? [], ['client_id' => $clientId]));
         }
+    }
+
+    protected function getRedirectUrl(): string
+    {
+        return static::getResource()::getUrl('edit', ['record' => $this->getRecord()]);
     }
 
     protected function handleRecordCreation(array $data): Model

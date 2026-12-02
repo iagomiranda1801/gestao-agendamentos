@@ -105,6 +105,30 @@ class DentalClinicModuleTest extends TestCase
         $service->updateDraft($company, $entry, $dentist, ['clinical_assessment' => 'Sobrescrito']);
     }
 
+    public function test_saving_a_stale_draft_cannot_change_a_finalized_clinical_entry(): void
+    {
+        [$company, $dentist, $professional, $patient] = $this->clinicalSetup();
+        $service = app(DentalClinicalEntryService::class);
+        $entry = $service->createDraft($company, $patient, $professional, $dentist, [
+            'procedure_performed' => 'Procedimento inicial',
+        ]);
+        $staleDraft = $entry->fresh();
+
+        $service->updateAndFinalize($company, $entry, $dentist, ['procedure_performed' => 'Procedimento final']);
+
+        try {
+            $service->updateDraft($company, $staleDraft, $dentist, ['procedure_performed' => 'Alteração de outra aba']);
+            $this->fail('A gravação de um rascunho desatualizado deveria ser bloqueada.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('status', $exception->errors());
+        }
+
+        $this->assertSame('finalized', $entry->fresh()->status);
+        $this->assertSame('Procedimento final', $entry->fresh()->procedure_performed);
+        $this->assertSame(1, ClinicalAuditEvent::query()->where('entity_id', $entry->id)
+            ->where('action', 'clinical_entry.updated')->count());
+    }
+
     public function test_treatment_plan_approval_preserves_totals(): void
     {
         [$company, $dentist, $professional, $patient] = $this->clinicalSetup();

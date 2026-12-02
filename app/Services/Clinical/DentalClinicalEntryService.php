@@ -39,35 +39,60 @@ class DentalClinicalEntryService
     /** @param array<string, mixed> $data */
     public function updateDraft(Company $company, DentalClinicalEntry $entry, User $user, array $data): DentalClinicalEntry
     {
-        $client = $this->clientFor($company, $entry);
-        $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
-        $this->assertDraftAndAuthor($entry, $user);
-        unset($data['company_id'], $data['client_id'], $data['author_id'], $data['status'], $data['finalized_at']);
+        $updated = DB::transaction(function () use ($company, $entry, $user, $data): DentalClinicalEntry {
+            $locked = $this->lockEntry($company, $entry);
+            $client = $this->clientFor($company, $locked);
+            $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
+            $this->assertDraftAndAuthor($locked, $user);
+            $locked->update($this->draftChanges($data));
+            $this->audit->record($company, $client, $user, 'clinical_entry.updated', $locked);
 
-        return DB::transaction(function () use ($company, $client, $entry, $user, $data): DentalClinicalEntry {
-            $entry->update($data);
-            $this->audit->record($company, $client, $user, 'clinical_entry.updated', $entry);
-
-            return $entry->refresh();
+            return $locked;
         });
+
+        return $entry->setRawAttributes($updated->getAttributes(), true);
+    }
+
+    /** @param array<string, mixed> $data */
+    public function updateAndFinalize(Company $company, DentalClinicalEntry $entry, User $user, array $data): DentalClinicalEntry
+    {
+        return $this->finalizeEntry($company, $entry, $user, $data);
     }
 
     public function finalize(Company $company, DentalClinicalEntry $entry, User $user): DentalClinicalEntry
     {
-        $client = $this->clientFor($company, $entry);
-        $this->authorization->authorize($user, $company, CompanyPermission::FinalizeClinicalRecords, $client);
-        $this->assertDraftAndAuthor($entry, $user);
+        return $this->finalizeEntry($company, $entry, $user, null);
+    }
 
-        if (blank($entry->clinical_assessment) && blank($entry->procedure_performed)) {
-            throw ValidationException::withMessages(['clinical_assessment' => 'Informe a avaliação clínica ou o procedimento realizado.']);
-        }
+    /** @param array<string, mixed>|null $data */
+    protected function finalizeEntry(Company $company, DentalClinicalEntry $entry, User $user, ?array $data): DentalClinicalEntry
+    {
+        $finalized = DB::transaction(function () use ($company, $entry, $user, $data): DentalClinicalEntry {
+            $locked = $this->lockEntry($company, $entry);
+            $client = $this->clientFor($company, $locked);
+            $this->authorization->authorize($user, $company, CompanyPermission::FinalizeClinicalRecords, $client);
+            $this->assertDraftAndAuthor($locked, $user);
 
-        return DB::transaction(function () use ($company, $client, $entry, $user): DentalClinicalEntry {
-            $entry->update(['status' => 'finalized', 'finalized_at' => now()]);
-            $this->audit->record($company, $client, $user, 'clinical_entry.finalized', $entry);
+            if ($data !== null) {
+                $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
+                $locked->fill($this->draftChanges($data));
+            }
 
-            return $entry->refresh();
+            if (blank($locked->clinical_assessment) && blank($locked->procedure_performed)) {
+                throw ValidationException::withMessages(['clinical_assessment' => 'Informe a avaliação clínica ou o procedimento realizado.']);
+            }
+
+            $changed = $locked->isDirty();
+            $locked->update(['status' => 'finalized', 'finalized_at' => now()]);
+            if ($changed) {
+                $this->audit->record($company, $client, $user, 'clinical_entry.updated', $locked);
+            }
+            $this->audit->record($company, $client, $user, 'clinical_entry.finalized', $locked);
+
+            return $locked;
         });
+
+        return $entry->setRawAttributes($finalized->getAttributes(), true);
     }
 
     public function addAddendum(Company $company, DentalClinicalEntry $entry, User $user, string $reason, string $content): DentalClinicalEntryAddendum
@@ -89,6 +114,21 @@ class DentalClinicalEntryService
 
             return $addendum->refresh();
         });
+    }
+
+    protected function lockEntry(Company $company, DentalClinicalEntry $entry): DentalClinicalEntry
+    {
+        return DentalClinicalEntry::query()->where('company_id', $company->getKey())
+            ->whereKey($entry->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    /** @param array<string, mixed> $data */
+    protected function draftChanges(array $data): array
+    {
+        unset($data['company_id'], $data['client_id'], $data['professional_id'], $data['author_id'],
+            $data['appointment_id'], $data['attendance_id'], $data['status'], $data['finalized_at']);
+
+        return $data;
     }
 
     protected function clientFor(Company $company, DentalClinicalEntry $entry): Client

@@ -35,4 +35,17 @@ class DentalClinicalEntryPolicy
     {
         return false;
     }
+
+    public function finalize(User $user, DentalClinicalEntry $record): bool
+    {
+        return $record->status === 'draft'
+            && (int) $record->author_id === (int) $user->getKey()
+            && $this->allowsClinical($user, CompanyPermission::FinalizeClinicalRecords, $record);
+    }
+
+    public function addAddendum(User $user, DentalClinicalEntry $record): bool
+    {
+        return $record->status === 'finalized'
+            && $this->allowsClinical($user, CompanyPermission::AddClinicalAddenda, $record);
+    }
 }

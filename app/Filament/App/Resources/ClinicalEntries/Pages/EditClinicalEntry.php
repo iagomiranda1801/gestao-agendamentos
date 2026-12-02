@@ -3,15 +3,16 @@
 namespace App\Filament\App\Resources\ClinicalEntries\Pages;
 
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
+use App\Filament\App\Resources\Pages\EditRecord;
 use App\Models\Company;
 use App\Services\Clinical\ClinicalAuditService;
 use App\Services\Clinical\DentalClinicalEntryService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
-use App\Filament\App\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class EditClinicalEntry extends EditRecord
 {
@@ -28,27 +29,46 @@ class EditClinicalEntry extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('finalize')->label('Finalizar evolução')->color('success')->requiresConfirmation()->visible(fn (): bool => $this->record->status === 'draft')->action(function (): void {
-                /** @var Company $company */ $company = Filament::getTenant();
-                app(DentalClinicalEntryService::class)->finalize($company, $this->record, auth()->user());
-                Notification::make()->success()->title('Evolução finalizada')->send();
-                $this->redirect(static::getResource()::getUrl('edit', ['record' => $this->record]));
-            }),
-            Action::make('addendum')->label('Adicionar adendo')->visible(fn (): bool => $this->record->status === 'finalized')->schema([
-                Textarea::make('reason')->label('Justificativa')->required(),
-                Textarea::make('content')->label('Conteúdo do adendo')->required(),
-            ])->action(function (array $data): void {
-                /** @var Company $company */ $company = Filament::getTenant();
-                app(DentalClinicalEntryService::class)->addAddendum($company, $this->record, auth()->user(), $data['reason'], $data['content']);
-                Notification::make()->success()->title('Adendo registrado')->send();
-            }),
+            Action::make('finalize')
+                ->label('Finalizar evolução')
+                ->color('success')
+                ->requiresConfirmation()
+                ->visible(fn (): bool => Gate::allows('update', $this->record) && Gate::allows('finalize', $this->record))
+                ->action(function (): void {
+                    Gate::authorize('update', $this->record);
+                    Gate::authorize('finalize', $this->record);
+
+                    /** @var Company $company */
+                    $company = Filament::getTenant();
+
+                    try {
+                        $data = $this->form->getState(shouldCallHooksBefore: false);
+                        $this->record = app(DentalClinicalEntryService::class)->updateAndFinalize($company, $this->record, auth()->user(), $data);
+                    } catch (ValidationException $exception) {
+                        foreach ($exception->errors() as $field => $messages) {
+                            $this->addError(str_starts_with($field, 'data.') ? $field : "data.{$field}", $messages[0]);
+                        }
+                        $this->notifyValidationException($exception);
+
+                        return;
+                    }
+
+                    Notification::make()->success()->title('Evolução finalizada')->send();
+                    $resource = static::getResource();
+                    $url = $resource::canView($this->record)
+                        ? $resource::getUrl('view', ['record' => $this->record])
+                        : Filament::getCurrentPanel()->getRedirectUrl($company);
+
+                    if ($url !== null) {
+                        $this->redirect($url);
+                    }
+                }),
         ];
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         /** @var Company $company */ $company = Filament::getTenant();
-        unset($data['client_id'], $data['professional_id']);
 
         return app(DentalClinicalEntryService::class)->updateDraft($company, $record, auth()->user(), $data);
     }
