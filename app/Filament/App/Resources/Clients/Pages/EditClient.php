@@ -16,7 +16,7 @@ class EditClient extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [ViewClientHistory::makeHistoryAction()];
     }
 
     protected function mutateFormDataBeforeFill(array $data): array

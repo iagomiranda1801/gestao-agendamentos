@@ -1,4 +1,5 @@
 @php
+    use App\Filament\App\Resources\Appointments\AppointmentResource;
     use App\Support\CompanyDateTime;
 
     $company = $dashboard['company'] ?? null;
@@ -6,6 +7,7 @@
     $alerts = $dashboard['alerts'] ?? [];
     $agenda = $dashboard['agenda'] ?? collect();
     $sales = $dashboard['sales'] ?? collect();
+    $noShows = $dashboard['noShows'] ?? null;
 
     $tone = fn (?string $color): string => 'agendaqui-dashboard-tone--'.($color ?: 'primary');
 @endphp
@@ -470,6 +472,28 @@
             </div>
         </section>
     </div>
+
+    @if ($noShows && $noShows['recent']->isNotEmpty())
+        <section class="agendaqui-dashboard-panel">
+            <div class="agendaqui-dashboard-panel__header agendaqui-dashboard-list__row">
+                <h3 class="agendaqui-dashboard-panel__title">Clientes que não compareceram</h3>
+                <x-filament::link :href="$noShows['url']">Ver relatório de faltas</x-filament::link>
+            </div>
+            <div class="agendaqui-dashboard-list">
+                @foreach ($noShows['recent'] as $appointment)
+                    <a href="{{ AppointmentResource::getUrl('view', ['record' => $appointment]) }}" class="agendaqui-dashboard-list__item agendaqui-dashboard-list__item--link">
+                        <div>
+                            <p class="agendaqui-dashboard-list__title">{{ $appointment->client?->name ?? $appointment->client_name_snapshot ?? 'Cliente removido' }}</p>
+                            @if ($appointment->service_name_snapshot)
+                                <p class="agendaqui-dashboard-list__description">{{ $appointment->service_name_snapshot }}</p>
+                            @endif
+                        </div>
+                        <p class="agendaqui-dashboard-list__meta">{{ CompanyDateTime::formatLocal($company, $appointment->start_at) }}</p>
+                    </a>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     <section class="agendaqui-dashboard-panel">
         <div class="agendaqui-dashboard-panel__header">

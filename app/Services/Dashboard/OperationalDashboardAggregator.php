@@ -5,12 +5,14 @@ namespace App\Services\Dashboard;
 use App\Enums\AppointmentStatus;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
+use App\Enums\OrderChannel;
 use App\Enums\PayableStatus;
 use App\Enums\ReceivableStatus;
 use App\Enums\SaleStatus;
 use App\Enums\StockDocumentStatus;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Pages\CalendarPage;
+use App\Filament\App\Pages\FloorServicePage;
 use App\Filament\App\Pages\InventoryPosition;
 use App\Filament\App\Pages\LapsedClientsPage;
 use App\Filament\App\Pages\NoShowClientsPage;
@@ -26,6 +28,7 @@ use App\Filament\App\Resources\Sales\SaleResource;
 use App\Models\Appointment;
 use App\Models\Attendance;
 use App\Models\Company;
+use App\Models\Order;
 use App\Models\PayableInstallment;
 use App\Models\Product;
 use App\Models\Receivable;
@@ -57,6 +60,7 @@ class OperationalDashboardAggregator
                 CompanyModule::Finance => auth()->user() !== null && app(CompanyPermissionService::class)->allows(auth()->user(), $company, CompanyPermission::ViewFinancial),
                 CompanyModule::Sales => SaleResource::canViewAny(),
                 CompanyModule::Stock => ProductResource::canViewAny(),
+                CompanyModule::Orders => FloorServicePage::canAccess(),
                 default => false,
             })
             ->map(fn (CompanyModule $module): string => $module->value)
@@ -67,17 +71,19 @@ class OperationalDashboardAggregator
         $todayEnd = $todayStart->addDay();
         $todayDate = $localToday->toDateString();
         $nextWeekDate = $localToday->addDays(7)->toDateString();
+        $noShows = $this->monthNoShows($company, $modules, $localToday->startOfMonth()->utc());
 
         return [
             'company' => $company,
             'dateLabel' => $localToday->translatedFormat('d/m/Y'),
             'modules' => $modules,
             'quickActions' => $this->quickActions($company, $modules),
-            'cards' => $this->cards($company, $modules, $todayStart, $todayEnd, $todayDate, $nextWeekDate),
+            'cards' => $this->cards($company, $modules, $todayStart, $todayEnd, $todayDate, $nextWeekDate, $noShows),
             'alerts' => $this->alerts($company, $modules, $todayStart, $todayEnd, $todayDate, $nextWeekDate),
             'agenda' => $this->todayAgenda($company, $modules, $todayStart, $todayEnd),
             'sales' => $this->latestSales($company, $modules),
             'retention' => $this->retention($company, $modules),
+            'noShows' => $noShows,
         ];
     }
 
@@ -116,6 +122,7 @@ class OperationalDashboardAggregator
 
     /**
      * @param  list<string>  $modules
+     * @param  array{absences: int, clients: int, recent: Collection<int, Appointment>, url: string}|null  $noShows
      * @return list<array<string, string|int>>
      */
     protected function cards(
@@ -125,6 +132,7 @@ class OperationalDashboardAggregator
         CarbonImmutable $todayEnd,
         string $todayDate,
         string $nextWeekDate,
+        ?array $noShows,
     ): array {
         $cards = [];
 
@@ -147,23 +155,13 @@ class OperationalDashboardAggregator
 
             $cards[] = $this->card('Atendimentos', (string) $completedToday, 'Finalizados hoje', 'success', AttendanceResource::getUrl());
 
-            if (NoShowClientsPage::canAccess()) {
-                $monthAbsences = Appointment::query()
-                    ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
-                    ->where('company_id', $company->getKey())
-                    ->where('status', AppointmentStatus::NoShow)
-                    ->where('start_at', '>=', CompanyDateTime::nowLocal($company)->startOfMonth()->utc())
-                    ->where('start_at', '<=', now());
-
-                $absenceCount = (clone $monthAbsences)->count();
-                $clientCount = (clone $monthAbsences)->distinct()->count('client_id');
-
+            if ($noShows !== null) {
                 $cards[] = $this->card(
                     'Faltas no mês',
-                    (string) $absenceCount,
-                    $clientCount.' cliente(s) não compareceram · Ver relatório',
-                    $absenceCount > 0 ? 'danger' : 'success',
-                    NoShowClientsPage::getUrl(),
+                    (string) $noShows['absences'],
+                    $noShows['clients'].' cliente(s) não compareceram · Ver relatório',
+                    $noShows['absences'] > 0 ? 'danger' : 'success',
+                    $noShows['url'],
                 );
             }
         }
@@ -230,6 +228,26 @@ class OperationalDashboardAggregator
         string $nextWeekDate,
     ): array {
         $alerts = [];
+
+        if ($this->has($modules, CompanyModule::Orders)) {
+            $cutoff = CompanyDateTime::nowUtc()->subHours(2);
+            $openTabs = Order::query()
+                ->where('company_id', $company->getKey())
+                ->where('channel', OrderChannel::Floor->value)
+                ->open()
+                ->where(fn ($query) => $query
+                    ->where('received_at', '<', $cutoff)
+                    ->orWhere(fn ($query) => $query->whereNull('received_at')->where('created_at', '<', $cutoff)))
+                ->count();
+
+            $alerts[] = $this->alert(
+                'Comandas abertas há mais de 2 horas',
+                $openTabs,
+                'Confira as mesas no mapa de comandas.',
+                FloorServicePage::getUrl(),
+                'warning',
+            );
+        }
 
         if ($this->has($modules, CompanyModule::Scheduling)) {
             $pendingAppointments = Appointment::query()
@@ -304,6 +322,30 @@ class OperationalDashboardAggregator
             ->orderBy('start_at')
             ->limit(6)
             ->get();
+    }
+
+    /**
+     * @param  list<string>  $modules
+     * @return array{absences: int, clients: int, recent: Collection<int, Appointment>, url: string}|null
+     */
+    protected function monthNoShows(Company $company, array $modules, CarbonImmutable $monthStart): ?array
+    {
+        if (! $this->has($modules, CompanyModule::Scheduling) || ! NoShowClientsPage::canAccess()) {
+            return null;
+        }
+
+        $appointments = Appointment::query()
+            ->tap(fn ($query) => app(CompanyPermissionService::class)->scopeAgenda($query, auth()->user(), $company))
+            ->where('company_id', $company->getKey())
+            ->where('status', AppointmentStatus::NoShow)
+            ->whereBetween('start_at', [$monthStart, CompanyDateTime::nowUtc()]);
+
+        return [
+            'absences' => (clone $appointments)->count(),
+            'clients' => (clone $appointments)->distinct()->count('client_id'),
+            'recent' => $appointments->with('client:id,name')->latest('start_at')->latest('id')->limit(5)->get(),
+            'url' => NoShowClientsPage::getUrl(),
+        ];
     }
 
     /**

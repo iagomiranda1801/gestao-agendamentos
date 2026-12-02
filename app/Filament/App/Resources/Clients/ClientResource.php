@@ -7,6 +7,7 @@ use App\Filament\App\Concerns\RequiresCompanyPermissionResource;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Clients\Pages\EditClient;
 use App\Filament\App\Resources\Clients\Pages\ListClients;
+use App\Filament\App\Resources\Clients\Pages\ViewClientHistory;
 use App\Filament\App\Resources\Clients\Pages\ViewPatientRecord;
 use App\Filament\App\Resources\Clients\RelationManagers\TattooRequestsRelationManager;
 use App\Filament\App\Resources\Clients\Schemas\ClientForm;
@@ -94,6 +95,7 @@ class ClientResource extends Resource
             'create' => CreateClient::route('/create'),
             'view' => ViewPatientRecord::route('/{record}'),
             'edit' => EditClient::route('/{record}/edit'),
+            'history' => ViewClientHistory::route('/{record}/historico'),
         ];
     }
 }

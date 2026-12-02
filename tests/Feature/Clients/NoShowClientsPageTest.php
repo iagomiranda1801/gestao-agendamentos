@@ -198,45 +198,53 @@ class NoShowClientsPageTest extends TestCase
     public function test_dashboard_shows_month_absences_and_links_to_report(): void
     {
         $setup = $this->createBookableSetup();
-        $this->appointment($setup);
-        $this->appointment($setup, ['start_at' => '2026-12-01 03:00:00']);
-        $client = Client::factory()->forCompany($setup['company'])->create();
-        $this->appointment($setup, ['client_id' => $client->id]);
+        $setup['client']->update(['name' => 'Ana Silva']);
+        $first = $this->appointment($setup);
+        $monthStart = $this->appointment($setup, ['start_at' => '2026-12-01 03:00:00']);
+        $client = Client::factory()->forCompany($setup['company'])->create(['name' => 'Bia Souza']);
+        $latest = $this->appointment($setup, ['client_id' => $client->id]);
         // Still November in the company's timezone.
         $this->appointment($setup, ['start_at' => '2026-12-01 02:59:59']);
         $this->appointment($setup, ['start_at' => now()->addDay()]);
         $this->appointment($setup, ['status' => AppointmentStatus::Cancelled]);
         $other = $this->createBookableSetup();
+        $other['client']->update(['name' => 'Cliente de outra empresa']);
         $this->appointment($other);
         $this->authenticateForAppTenant($setup['admin'], $setup['company']);
 
-        $cards = app(OperationalDashboardAggregator::class)->aggregate($setup['company'])['cards'];
-        $card = collect($cards)->firstWhere('label', 'Faltas no mês');
+        $dashboard = app(OperationalDashboardAggregator::class)->aggregate($setup['company']);
+        $card = collect($dashboard['cards'])->firstWhere('label', 'Faltas no mês');
         $this->assertSame('3', $card['value']);
         $this->assertSame('2 cliente(s) não compareceram · Ver relatório', $card['description']);
         $this->assertSame(NoShowClientsPage::getUrl(), $card['url']);
+        $this->assertSame([$latest->id, $first->id, $monthStart->id], $dashboard['noShows']['recent']->modelKeys());
 
         $this->get(Dashboard::getUrl(['tenant' => $setup['company']]))
             ->assertOk()->assertSee('Faltas no mês')
+            ->assertSeeInOrder(['<h3 class="agendaqui-dashboard-panel__title">Clientes que não compareceram</h3>', 'Ver relatório de faltas', 'Bia Souza', 'Ana Silva'], escape: false)
+            ->assertSee('13/12/2026 12:00')
+            ->assertDontSee('Cliente de outra empresa')
             ->assertSee(NoShowClientsPage::getUrl(), escape: false);
     }
 
     public function test_dashboard_absences_follow_own_agenda_scope_and_permission(): void
     {
         $setup = $this->createBookableSetup();
-        $this->appointment($setup);
+        $own = $this->appointment($setup);
         $otherProfessional = Professional::factory()->forCompany($setup['company'])->create();
         $this->appointment($setup, ['professional_id' => $otherProfessional->id]);
         $employee = $this->createCompanyUser($setup['company'], role: CompanyRole::Employee);
         $setup['professional']->update(['user_id' => $employee->id]);
         $this->authenticateForAppTenant($employee, $setup['company']);
 
-        $cards = app(OperationalDashboardAggregator::class)->aggregate($setup['company'])['cards'];
-        $this->assertSame('1', collect($cards)->firstWhere('label', 'Faltas no mês')['value']);
+        $dashboard = app(OperationalDashboardAggregator::class)->aggregate($setup['company']);
+        $this->assertSame('1', collect($dashboard['cards'])->firstWhere('label', 'Faltas no mês')['value']);
+        $this->assertSame([$own->id], $dashboard['noShows']['recent']->modelKeys());
 
         $accountant = $this->createCompanyUser($setup['company'], role: CompanyRole::Accountant);
         $this->authenticateForAppTenant($accountant, $setup['company']);
-        $cards = app(OperationalDashboardAggregator::class)->aggregate($setup['company'])['cards'];
-        $this->assertNull(collect($cards)->firstWhere('label', 'Faltas no mês'));
+        $dashboard = app(OperationalDashboardAggregator::class)->aggregate($setup['company']);
+        $this->assertNull(collect($dashboard['cards'])->firstWhere('label', 'Faltas no mês'));
+        $this->assertNull($dashboard['noShows']);
     }
 }

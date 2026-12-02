@@ -63,6 +63,7 @@ class ViewPatientRecord extends ViewRecord
     {
         return [
             EditAction::make()->label('Editar '.CompanyTerminology::client(capitalized: false)),
+            ViewClientHistory::makeHistoryAction(),
             Action::make('new_anamnesis')->label('Nova anamnese')->url(fn (): string => AnamnesisResource::getUrl('create', ['client_id' => $this->record->getKey()]))->visible(fn (): bool => $this->canWriteClinical()),
             Action::make('new_entry')->label('Nova evolução')->url(fn (): string => ClinicalEntryResource::getUrl('create', ['client_id' => $this->record->getKey()]))->visible(fn (): bool => $this->canWriteClinical()),
             Action::make('new_plan')->label('Novo plano')->url(fn (): string => TreatmentPlanResource::getUrl('create', ['client_id' => $this->record->getKey()]))->visible(fn (): bool => $this->canManagePlans()),

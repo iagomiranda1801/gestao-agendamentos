@@ -5,6 +5,7 @@ namespace App\Filament\App\Resources\Clients\Tables;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Filament\App\Resources\Clients\ClientResource;
+use App\Filament\App\Resources\Clients\Pages\ViewClientHistory;
 use App\Models\Client;
 use App\Models\Company;
 use App\Services\Client\ClientService;
@@ -137,6 +138,7 @@ class ClientsTable
             })
             ->recordActions([
                 ViewAction::make()->visible(fn (): bool => ($company = Filament::getTenant()) instanceof Company && $company->usesClinicalChart()),
+                ViewClientHistory::makeHistoryAction(),
                 EditAction::make(),
                 Action::make('activate')
                     ->label('Ativar')
