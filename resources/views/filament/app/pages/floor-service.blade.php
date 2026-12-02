@@ -154,6 +154,26 @@
         .fs-pay { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
         .fs-links { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
         .fs-cancel { display: grid; gap: .45rem; padding: .6rem; border: 1px solid color-mix(in srgb, var(--fs-danger) 35%, var(--fs-border)); border-radius: .75rem; }
+
+        .fs-confirm {
+            position: fixed;
+            inset: 0;
+            margin: auto;
+            width: min(28rem, calc(100% - 2rem));
+            max-height: calc(100dvh - 2rem);
+            padding: 1.25rem;
+            overflow: auto;
+            border: 1px solid var(--fs-border);
+            border-radius: 1rem;
+            background: var(--fs-surface);
+            color: var(--fs-text);
+            box-shadow: var(--fs-shadow);
+        }
+        .fs-confirm::backdrop { background: rgb(15 23 42 / .55); }
+        .fs-confirm__title { margin: 0; font-size: 1.15rem; font-weight: 800; }
+        .fs-confirm__summary { margin: .85rem 0 0; padding: .75rem; border-radius: .65rem; background: var(--fs-soft); }
+        .fs-confirm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+        .fs-confirm .fs-btn:focus-visible { outline: 2px solid var(--fs-primary); outline-offset: 2px; }
     </style>
 
     @if ($tables->isEmpty())
@@ -398,8 +418,28 @@
                                     <option value="{{ $value }}">{{ $label }}</option>
                                 @endforeach
                             </select>
-                            <button type="button" class="fs-btn fs-btn--primary" wire:click="closeTab" wire:confirm="Fechar a conta de {{ $selected->displayLabel() }} ({{ $order->formattedTotal() }})?" wire:loading.attr="disabled" wire:target="closeTab">Fechar conta</button>
+                            <button type="button" class="fs-btn fs-btn--primary" aria-haspopup="dialog" x-on:click="$refs.closeTabDialog.showModal()" wire:loading.attr="disabled" wire:target="closeTab">Fechar conta</button>
                         </div>
+
+                        <dialog
+                            class="fs-confirm"
+                            aria-labelledby="fs-close-tab-title"
+                            aria-describedby="fs-close-tab-summary"
+                            x-ref="closeTabDialog"
+                            x-on:keydown.escape.stop
+                            wire:key="fs-close-tab-{{ $order->getKey() }}"
+                            wire:ignore.self
+                        >
+                            <h2 id="fs-close-tab-title" class="fs-confirm__title">Fechar conta?</h2>
+                            <div id="fs-close-tab-summary" class="fs-confirm__summary">
+                                <p>{{ $selected->displayLabel() }} · Comanda {{ $order->displayNumber() }}</p>
+                                <p class="fs-total"><span>Total</span> <strong>{{ $order->formattedTotal() }}</strong></p>
+                            </div>
+                            <div class="fs-confirm__actions">
+                                <button type="button" class="fs-btn fs-btn--ghost" x-on:click="$refs.closeTabDialog.close()" autofocus>Voltar</button>
+                                <button type="button" class="fs-btn fs-btn--primary" x-on:click="$refs.closeTabDialog.close()" wire:click="closeTab" wire:loading.attr="disabled" wire:target="closeTab">Confirmar fechamento</button>
+                            </div>
+                        </dialog>
 
                         <div class="fs-links">
                             @if ($this->receiptUrl($order))
