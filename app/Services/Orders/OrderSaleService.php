@@ -135,11 +135,12 @@ class OrderSaleService
      */
     protected function floorPayments(Company $company, Order $order): array
     {
-        $method = $order->payment_method instanceof PaymentMethod
-            ? $order->payment_method
-            : PaymentMethod::tryFrom((string) $order->payment_method);
+        $entries = $order->floor_payments;
+        if ($entries === null && $order->payment_method !== null && $order->total_cents > 0) {
+            $entries = [['method' => $order->payment_method->value, 'amount_cents' => $order->total_cents]];
+        }
 
-        if ($method === null || (int) $order->total_cents < 1) {
+        if (empty($entries)) {
             return [];
         }
 
@@ -153,16 +154,17 @@ class OrderSaleService
             return [];
         }
 
-        return [
-            new PaymentData(
-                amount: Money::fromCents((int) $order->total_cents),
+        return array_map(
+            fn (array $entry): PaymentData => new PaymentData(
+                amount: Money::fromCents($entry['amount_cents']),
                 feeAmount: '0.00',
-                method: $method,
+                method: PaymentMethod::from($entry['method']),
                 paidAt: $order->completed_at ?? now(),
                 financialAccountId: (int) $account->getKey(),
                 notes: 'Comanda '.$order->displayNumber(),
             ),
-        ];
+            $entries,
+        );
     }
 
     protected function saleNotes(Order $order): string

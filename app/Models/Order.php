@@ -63,6 +63,8 @@ class Order extends Model
             'fulfillment' => OrderFulfillment::class,
             'channel' => OrderChannel::class,
             'payment_method' => PaymentMethod::class,
+            'floor_payments' => 'array',
+            'table_transfers' => 'array',
             'subtotal_cents' => 'integer',
             'delivery_fee_cents' => 'integer',
             'total_cents' => 'integer',

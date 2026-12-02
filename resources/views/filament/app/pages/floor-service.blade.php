@@ -1,4 +1,5 @@
 @php
+    use App\Services\Orders\FloorOrderService;
     use App\Support\Money;
 
     $tables = $this->floorTables();
@@ -174,6 +175,16 @@
         .fs-confirm__summary { margin: .85rem 0 0; padding: .75rem; border-radius: .65rem; background: var(--fs-soft); }
         .fs-confirm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
         .fs-confirm .fs-btn:focus-visible { outline: 2px solid var(--fs-primary); outline-offset: 2px; }
+        .fs-confirm__fields { display: grid; gap: .65rem; margin-top: .85rem; }
+        .fs-confirm__field { display: grid; gap: .2rem; font-size: .8rem; font-weight: 600; }
+        .fs-confirm__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: .4rem; align-items: end; }
+        .fs-confirm__row .fs-btn { min-height: 2.5rem; }
+        .fs-confirm__balance { display: grid; grid-template-columns: 1fr auto; gap: .2rem .5rem; font-size: .85rem; }
+        .fs-confirm__balance dd { margin: 0; text-align: right; font-weight: 700; }
+        .fs-confirm__error { color: var(--fs-danger); font-size: .85rem; white-space: pre-line; }
+        .fs-transfers { font-size: .78rem; color: var(--fs-muted); }
+        .fs-transfers summary { cursor: pointer; }
+        .fs-transfers ul { max-height: 6rem; overflow: auto; }
     </style>
 
     @if ($tables->isEmpty())
@@ -297,7 +308,7 @@
             <div class="fs-backdrop" wire:click="closeDrawer"></div>
 
             <aside class="fs-drawer" role="dialog" aria-modal="true" aria-label="{{ $selected->displayLabel() }}">
-                <div class="fs-loading" wire:loading wire:target="selectTable,openTab,quickAdd,pickProduct,incrementItem,decrementItem,removeItem,closeTab,cancelTab,addItem"></div>
+                <div class="fs-loading" wire:loading wire:target="selectTable,openTab,quickAdd,pickProduct,incrementItem,decrementItem,removeItem,closeTab,transferTab,cancelTab,addItem"></div>
 
                 <header class="fs-drawer__head">
                     <span class="fs-drawer__num {{ $order ? 'fs-drawer__num--busy' : '' }}">{{ $selected->number }}</span>
@@ -406,7 +417,98 @@
                         </div>
                     </div>
 
-                    <footer class="fs-drawer__foot" x-data="{ cancel: false }">
+                    <footer
+                        class="fs-drawer__foot"
+                        wire:key="fs-footer-{{ $order->getKey() }}"
+                        x-data="{
+                            cancel: false,
+                            pending: false,
+                            error: '',
+                            checkoutMode: 'single',
+                            total: 0,
+                            defaultMethod: '',
+                            equalParts: '2',
+                            payments: [],
+                            nextPaymentKey: 0,
+                            destination: '',
+                            money: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }),
+                            startCheckout(trigger) {
+                                this.total = Number(trigger.dataset.total);
+                                this.defaultMethod = this.$wire.paymentMethod;
+                                this.equalParts = '2';
+                                this.error = '';
+                                this.setCheckoutMode('single');
+                                this.$refs.closeTabDialog.showModal();
+                            },
+                            setCheckoutMode(mode) {
+                                this.checkoutMode = mode;
+                                this.error = '';
+                                this.payments = [];
+                                if (mode === 'custom') {
+                                    this.addPayment();
+                                    this.addPayment();
+                                } else if (mode === 'equal') {
+                                    this.distributePayments();
+                                }
+                            },
+                            addPayment(amount = '', method = this.defaultMethod) {
+                                this.payments.push({ key: ++this.nextPaymentKey, method, amount });
+                            },
+                            distributePayments() {
+                                const count = Number(this.equalParts);
+                                const previous = this.payments;
+                                this.payments = [];
+                                const share = Math.floor(this.total / count);
+                                const remainder = this.total % count;
+                                for (let index = 0; index < count; index++) {
+                                    const cents = share + (index < remainder ? 1 : 0);
+                                    this.addPayment((cents / 100).toFixed(2).replace('.', ','), previous[index]?.method);
+                                }
+                            },
+                            toCents(value) {
+                                const match = String(value).trim().match(/^(\d{1,8})(?:[,.](\d{1,2}))?$/);
+                                return match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0')) : 0;
+                            },
+                            get allocated() {
+                                return this.payments.reduce((sum, payment) => sum + this.toCents(payment.amount), 0);
+                            },
+                            get canConfirm() {
+                                return this.checkoutMode === 'single' || (this.allocated === this.total
+                                    && this.payments.length >= 2
+                                    && this.payments.every(payment => payment.method && this.toCents(payment.amount) > 0));
+                            },
+                            async submit(dialog, action) {
+                                if (this.pending) return;
+                                this.pending = true;
+                                this.error = '';
+                                try {
+                                    this.error = (await action()) || '';
+                                    if (! this.error) dialog.close();
+                                } catch {
+                                    this.error = 'Não foi possível concluir. Confira a comanda antes de tentar novamente.';
+                                } finally {
+                                    this.pending = false;
+                                }
+                            },
+                            confirmCheckout(orderId) {
+                                if (! this.canConfirm) return;
+                                const entries = this.checkoutMode === 'single' ? null : this.payments.map(payment => ({
+                                    method: payment.method,
+                                    amount_cents: this.toCents(payment.amount),
+                                }));
+                                this.submit(this.$refs.closeTabDialog, () => this.$wire.closeTab(orderId, this.total, entries));
+                            },
+                            startTransfer() {
+                                this.destination = '';
+                                this.error = '';
+                                this.$refs.transferDialog.showModal();
+                            },
+                            confirmTransfer(orderId) {
+                                if (! this.destination) return;
+                                this.submit(this.$refs.transferDialog, () => this.$wire.transferTab(orderId, Number(this.destination)));
+                            },
+                        }"
+                    >
                         <div class="fs-total">
                             <span>Total <small>· os itens vão direto para a cozinha</small></span>
                             <span>{{ $order->formattedTotal() }}</span>
@@ -418,7 +520,7 @@
                                     <option value="{{ $value }}">{{ $label }}</option>
                                 @endforeach
                             </select>
-                            <button type="button" class="fs-btn fs-btn--primary" aria-haspopup="dialog" x-on:click="$refs.closeTabDialog.showModal()" wire:loading.attr="disabled" wire:target="closeTab">Fechar conta</button>
+                            <button type="button" class="fs-btn fs-btn--primary" aria-haspopup="dialog" data-total="{{ $order->total_cents }}" x-on:click="startCheckout($el)" x-bind:disabled="pending">Fechar conta</button>
                         </div>
 
                         <dialog
@@ -427,26 +529,120 @@
                             aria-describedby="fs-close-tab-summary"
                             x-ref="closeTabDialog"
                             x-on:keydown.escape.stop
+                            x-on:cancel="if (pending) $event.preventDefault()"
                             wire:key="fs-close-tab-{{ $order->getKey() }}"
                             wire:ignore.self
                         >
                             <h2 id="fs-close-tab-title" class="fs-confirm__title">Fechar conta?</h2>
                             <div id="fs-close-tab-summary" class="fs-confirm__summary">
                                 <p>{{ $selected->displayLabel() }} · Comanda {{ $order->displayNumber() }}</p>
-                                <p class="fs-total"><span>Total</span> <strong>{{ $order->formattedTotal() }}</strong></p>
+                                <p class="fs-total"><span>Total</span> <strong x-text="money.format(total / 100)">{{ $order->formattedTotal() }}</strong></p>
                             </div>
-                            <div class="fs-confirm__actions">
-                                <button type="button" class="fs-btn fs-btn--ghost" x-on:click="$refs.closeTabDialog.close()" autofocus>Voltar</button>
-                                <button type="button" class="fs-btn fs-btn--primary" x-on:click="$refs.closeTabDialog.close()" wire:click="closeTab" wire:loading.attr="disabled" wire:target="closeTab">Confirmar fechamento</button>
-                            </div>
+                            <form x-on:submit.prevent="confirmCheckout({{ $order->getKey() }})">
+                                <fieldset class="fs-confirm__fields" x-bind:disabled="pending" wire:ignore>
+                                    <label class="fs-confirm__field">
+                                        Como pagar
+                                        <select class="fs-input" x-model="checkoutMode" x-on:change="setCheckoutMode($event.target.value)">
+                                            <option value="single">Pagamento único</option>
+                                            <option value="custom" x-bind:disabled="total < 2">Dividir por valor</option>
+                                            <option value="equal" x-bind:disabled="total < 2">Dividir em partes iguais</option>
+                                        </select>
+                                    </label>
+                                    <p class="fs-muted" x-show="checkoutMode === 'single'" x-text="{{ \Illuminate\Support\Js::from($this->paymentOptions()) }}[defaultMethod]"></p>
+                                    <label class="fs-confirm__field" x-show="checkoutMode === 'equal'">
+                                        Número de partes
+                                        <select class="fs-input" x-model="equalParts" x-on:change="equalParts = $event.target.value; distributePayments()">
+                                            @for ($parts = 2; $parts <= FloorOrderService::MAX_CHECKOUT_PAYMENTS; $parts++)
+                                                <option value="{{ $parts }}" x-bind:disabled="total < {{ $parts }}">{{ $parts }}</option>
+                                            @endfor
+                                        </select>
+                                    </label>
+                                    <template x-for="(payment, index) in payments" x-bind:key="payment.key">
+                                        <div class="fs-confirm__row">
+                                            <label class="fs-confirm__field">
+                                                <span x-text="'Parte ' + (index + 1)"></span>
+                                                <input class="fs-input" type="text" inputmode="decimal" maxlength="11" placeholder="0,00" x-model="payment.amount" x-bind:readonly="checkoutMode === 'equal'">
+                                            </label>
+                                            <label class="fs-confirm__field">
+                                                Forma de pagamento
+                                                <select class="fs-input" x-model="payment.method">
+                                                    @foreach ($this->paymentOptions() as $value => $label)
+                                                        <option value="{{ $value }}">{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </label>
+                                            <button type="button" class="fs-btn fs-btn--ghost fs-btn--sm" x-show="checkoutMode === 'custom' && payments.length > 2" x-on:click="payments.splice(index, 1)" x-bind:aria-label="'Remover parte ' + (index + 1)">&times;</button>
+                                        </div>
+                                    </template>
+                                    <div x-show="checkoutMode === 'custom' && payments.length < {{ FloorOrderService::MAX_CHECKOUT_PAYMENTS }}">
+                                        <button type="button" class="fs-btn fs-btn--ghost fs-btn--sm" x-on:click="addPayment()">Adicionar pagamento</button>
+                                    </div>
+                                    <dl class="fs-confirm__balance" x-show="checkoutMode !== 'single'">
+                                        <dt>Valor lançado</dt>
+                                        <dd x-text="money.format(allocated / 100)"></dd>
+                                        <dt x-text="allocated > total ? 'Valor excedente' : 'Falta pagar'"></dt>
+                                        <dd x-text="money.format(Math.abs(total - allocated) / 100)"></dd>
+                                    </dl>
+                                </fieldset>
+                                <p class="fs-confirm__error" role="alert" x-show="error" x-text="error"></p>
+                                <div class="fs-confirm__actions">
+                                    <button type="button" class="fs-btn fs-btn--ghost" x-on:click="$refs.closeTabDialog.close()" x-bind:disabled="pending" autofocus>Voltar</button>
+                                    <button type="submit" class="fs-btn fs-btn--primary" x-bind:disabled="pending || ! canConfirm" x-text="pending ? 'Fechando…' : 'Confirmar fechamento'">Confirmar fechamento</button>
+                                </div>
+                            </form>
                         </dialog>
 
                         <div class="fs-links">
                             @if ($this->receiptUrl($order))
                                 <a class="fs-btn fs-btn--ghost fs-btn--sm" href="{{ $this->receiptUrl($order) }}" target="_blank" rel="noopener">Imprimir conferência</a>
                             @endif
+                            <button type="button" class="fs-btn fs-btn--ghost fs-btn--sm" aria-haspopup="dialog" x-on:click="startTransfer()" x-bind:disabled="pending">Transferir mesa</button>
                             <button type="button" class="fs-btn fs-btn--danger fs-btn--sm" x-on:click="cancel = ! cancel">Cancelar comanda</button>
                         </div>
+
+                        <dialog
+                            class="fs-confirm"
+                            aria-labelledby="fs-transfer-title"
+                            x-ref="transferDialog"
+                            x-on:keydown.escape.stop
+                            x-on:cancel="if (pending) $event.preventDefault()"
+                            wire:key="fs-transfer-tab-{{ $order->getKey() }}"
+                            wire:ignore.self
+                        >
+                            <h2 id="fs-transfer-title" class="fs-confirm__title">Transferir mesa</h2>
+                            <p class="fs-muted">Comanda {{ $order->displayNumber() }} · {{ $selected->displayLabel() }}</p>
+                            <form x-on:submit.prevent="confirmTransfer({{ $order->getKey() }})">
+                                <div class="fs-confirm__fields">
+                                    <label class="fs-confirm__field">
+                                        Mesa de destino
+                                        <select class="fs-input" x-model="destination" x-bind:disabled="pending" autofocus>
+                                            <option value="">Selecione uma mesa livre</option>
+                                            @forelse ($tables->filter(fn ($table) => ! $table->is($selected) && ! $table->currentOrder()) as $table)
+                                                <option value="{{ $table->getKey() }}">{{ $table->displayLabel() }}</option>
+                                            @empty
+                                                <option disabled>Nenhuma outra mesa livre no momento</option>
+                                            @endforelse
+                                        </select>
+                                    </label>
+                                </div>
+                                <p class="fs-confirm__error" role="alert" x-show="error" x-text="error"></p>
+                                <div class="fs-confirm__actions">
+                                    <button type="button" class="fs-btn fs-btn--ghost" x-on:click="$refs.transferDialog.close()" x-bind:disabled="pending">Voltar</button>
+                                    <button type="submit" class="fs-btn fs-btn--primary" x-bind:disabled="pending || ! destination" x-text="pending ? 'Transferindo…' : 'Confirmar transferência'">Confirmar transferência</button>
+                                </div>
+                            </form>
+                        </dialog>
+
+                        @if ($order->table_transfers)
+                            <details class="fs-transfers">
+                                <summary>Histórico de transferências</summary>
+                                <ul>
+                                    @foreach (array_reverse($order->table_transfers) as $transfer)
+                                        <li>{{ $transfer['from_label'] }} → {{ $transfer['to_label'] }} · {{ $transfer['user_name'] }}</li>
+                                    @endforeach
+                                </ul>
+                            </details>
+                        @endif
 
                         <div class="fs-cancel" x-show="cancel" x-cloak>
                             <input class="fs-input" type="text" wire:model="cancelReason" maxlength="500" placeholder="Motivo do cancelamento (obrigatório se já houver itens)">

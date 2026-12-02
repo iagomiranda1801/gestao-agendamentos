@@ -23,6 +23,8 @@ use Illuminate\Validation\ValidationException;
 
 class FloorOrderService
 {
+    public const MAX_CHECKOUT_PAYMENTS = 20;
+
     public function __construct(
         protected CompanyModuleService $modules,
         protected OrderCatalogService $catalog,
@@ -158,7 +160,7 @@ class FloorOrderService
         });
     }
 
-    public function close(Company $company, Order $order, PaymentMethod|string $method, User $user): Order
+    public function close(Company $company, Order $order, PaymentMethod|string $method, User $user, ?int $confirmedTotal = null): Order
     {
         $this->assertCompanyCanUseFloor($company);
 
@@ -172,8 +174,44 @@ class FloorOrderService
             ]);
         }
 
-        return DB::transaction(function () use ($company, $order, $paymentMethod, $user): Order {
+        return $this->completeCheckout($company, $order, $user, $paymentMethod, null, $confirmedTotal);
+    }
+
+    public function closeWithPayments(Company $company, Order $order, array $payments, User $user, ?int $confirmedTotal = null): Order
+    {
+        $this->assertCompanyCanUseFloor($company);
+
+        if (! array_is_list($payments) || count($payments) < 2 || count($payments) > self::MAX_CHECKOUT_PAYMENTS) {
+            throw ValidationException::withMessages(['payments' => 'Informe de 2 a '.self::MAX_CHECKOUT_PAYMENTS.' pagamentos.']);
+        }
+
+        $entries = [];
+        foreach ($payments as $payment) {
+            if (
+                ! is_array($payment)
+                || ! is_string($payment['method'] ?? null)
+                || PaymentMethod::tryFrom($payment['method']) === null
+                || ! is_int($payment['amount_cents'] ?? null)
+                || $payment['amount_cents'] < 1
+            ) {
+                throw ValidationException::withMessages(['payments' => 'Informe uma forma de pagamento e um valor positivo em cada parte.']);
+            }
+
+            $entries[] = ['method' => $payment['method'], 'amount_cents' => $payment['amount_cents']];
+        }
+
+        $methods = array_unique(array_column($entries, 'method'));
+        $paymentMethod = count($methods) === 1 ? PaymentMethod::from($methods[0]) : null;
+
+        return $this->completeCheckout($company, $order, $user, $paymentMethod, $entries, $confirmedTotal);
+    }
+
+    /** @param  list<array{method: string, amount_cents: int}>|null  $payments */
+    protected function completeCheckout(Company $company, Order $order, User $user, ?PaymentMethod $paymentMethod, ?array $payments, ?int $confirmedTotal): Order
+    {
+        return DB::transaction(function () use ($company, $order, $paymentMethod, $payments, $user, $confirmedTotal): Order {
             $locked = $this->lockOpenFloorOrder($company, $order);
+            $this->assertSameTable($order, $locked);
             $locked->loadCount('items');
 
             if ((int) $locked->items_count < 1) {
@@ -182,8 +220,17 @@ class FloorOrderService
                 ]);
             }
 
+            if ($confirmedTotal !== null && $locked->total_cents !== $confirmedTotal) {
+                throw ValidationException::withMessages(['payments' => 'O total da comanda mudou. Volte e abra o fechamento novamente.']);
+            }
+
+            if ($payments !== null && array_sum(array_column($payments, 'amount_cents')) !== $locked->total_cents) {
+                throw ValidationException::withMessages(['payments' => 'A soma dos pagamentos deve ser igual ao total da comanda.']);
+            }
+
             $from = $locked->status;
             $locked->payment_method = $paymentMethod;
+            $locked->floor_payments = $payments;
             $locked->status = OrderStatus::Completed;
             $locked->completed_at = now();
             $locked->save();
@@ -199,6 +246,63 @@ class FloorOrderService
 
             return $locked->fresh(['items', 'diningTable', 'sale']) ?? $locked;
         });
+    }
+
+    public function transfer(Company $company, Order $order, int $destinationId, User $user): Order
+    {
+        $this->assertCompanyCanUseFloor($company);
+        $this->assertOpenFloorOrder($company, $order);
+
+        if ($destinationId === $order->table_id) {
+            throw ValidationException::withMessages(['table' => 'Escolha outra mesa.']);
+        }
+
+        return DB::transaction(function () use ($company, $order, $destinationId, $user): Order {
+            $tables = DiningTable::query()
+                ->where('company_id', $company->getKey())
+                ->whereKey([$order->table_id, $destinationId])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()->keyBy('id');
+            $source = $tables->get($order->table_id);
+            $destination = $tables->get($destinationId);
+
+            if ($source === null || $destination === null) {
+                throw ValidationException::withMessages(['table' => 'Selecione uma mesa livre do salão.']);
+            }
+
+            $locked = $this->lockOpenFloorOrder($company, $order);
+            $this->assertSameTable($order, $locked);
+            $this->assertTableCanOpen($company, $destination);
+
+            $history = $locked->table_transfers ?? [];
+            $history[] = [
+                'from_table_id' => $source->getKey(),
+                'from_label' => $source->displayLabel(),
+                'to_table_id' => $destination->getKey(),
+                'to_label' => $destination->displayLabel(),
+                'user_id' => $user->getKey(),
+                'user_name' => $user->name,
+                'transferred_at' => now()->toIso8601String(),
+            ];
+
+            if ($locked->customer_name === $source->displayLabel()) {
+                $locked->customer_name = $destination->displayLabel();
+            }
+
+            $locked->table_transfers = $history;
+            $locked->diningTable()->associate($destination);
+            $locked->save();
+
+            return $locked;
+        }, 3);
+    }
+
+    protected function assertSameTable(Order $order, Order $locked): void
+    {
+        if ($locked->table_id !== $order->table_id) {
+            throw ValidationException::withMessages(['table' => 'A comanda mudou de mesa. Abra a comanda na mesa atual.']);
+        }
     }
 
     public function cancel(Company $company, Order $order, ?string $reason, User $user): Order

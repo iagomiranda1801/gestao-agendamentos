@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\Order;
 use App\Support\CompanyDateTime;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -43,7 +44,14 @@ class OrderInfolist
                 TextEntry::make('payment_method')
                     ->label('Pagamento')
                     ->placeholder('—')
-                    ->formatStateUsing(fn (?PaymentMethod $state): string => $state?->label() ?? '—'),
+                    ->listWithLineBreaks()
+                    ->state(fn (Order $record): array|string|null => $record->floor_payments
+                        ? array_map(
+                            fn (array $payment): string => PaymentMethod::from($payment['method'])->label()
+                                .' · '.Money::formatCents($payment['amount_cents']),
+                            $record->floor_payments,
+                        )
+                        : $record->payment_method?->label()),
                 TextEntry::make('created_at')
                     ->label('Recebido em')
                     ->state(function (Order $record): string {
@@ -63,6 +71,22 @@ class OrderInfolist
                     ->state(fn (Order $record): ?string => $record->sale_id
                         ? '#'.$record->sale_id
                         : null),
+                TextEntry::make('table_transfers')
+                    ->label('Histórico de transferências')
+                    ->listWithLineBreaks()
+                    ->columnSpanFull()
+                    ->visible(fn (Order $record): bool => filled($record->table_transfers))
+                    ->state(function (Order $record): array {
+                        /** @var Company $company */
+                        $company = Filament::getTenant();
+
+                        return array_map(
+                            fn (array $transfer): string => $transfer['from_label'].' → '.$transfer['to_label']
+                                .' · '.$transfer['user_name']
+                                .' · '.CompanyDateTime::formatLocal($company, CarbonImmutable::parse($transfer['transferred_at'])),
+                            array_reverse($record->table_transfers ?? []),
+                        );
+                    }),
             ])->columns(3),
             Section::make('Cliente')->schema([
                 TextEntry::make('customer_name')->label('Nome'),

@@ -389,29 +389,30 @@ class FloorServicePage extends Page
         Notification::make()->success()->title('Item removido')->send();
     }
 
-    public function closeTab(): void
+    public function closeTab(?int $orderId = null, ?int $confirmedTotal = null, ?array $payments = null): ?string
     {
         $this->hasNotifiedValidationError = false;
         $order = $this->selectedOrder();
         $user = auth()->user();
 
-        if ($order === null || $user === null) {
-            return;
+        if ($order === null || $user === null || ($orderId !== null && $order->getKey() !== $orderId)) {
+            return 'Esta comanda saiu da mesa selecionada. Confira o mapa de mesas.';
         }
 
         abort_unless($user->can('manageFloor', $order), 403);
 
         try {
-            $closed = app(FloorOrderService::class)->close(
-                $this->tenantCompany(),
-                $order,
-                $this->paymentMethod,
-                $user,
-            );
+            $floor = app(FloorOrderService::class);
+            $company = $this->tenantCompany();
+            $closed = $payments === null
+                ? $floor->close($company, $order, $this->paymentMethod, $user, $confirmedTotal)
+                : $floor->closeWithPayments($company, $order, $payments, $user, $confirmedTotal);
         } catch (ValidationException $exception) {
-            $this->notifyValidationException($exception);
+            if ($orderId === null) {
+                $this->notifyValidationException($exception);
+            }
 
-            return;
+            return $this->validationErrorSummary($exception);
         }
 
         $url = $this->receiptUrl($closed, true);
@@ -427,6 +428,36 @@ class FloorServicePage extends Page
             ->send();
 
         $this->closeDrawer();
+
+        return null;
+    }
+
+    public function transferTab(int $orderId, int $destinationId): ?string
+    {
+        $order = $this->selectedOrder();
+        $user = auth()->user();
+
+        if ($order === null || $user === null || $order->getKey() !== $orderId) {
+            return 'Esta comanda saiu da mesa selecionada. Confira o mapa de mesas.';
+        }
+
+        abort_unless($user->can('manageFloor', $order), 403);
+
+        try {
+            $transferred = app(FloorOrderService::class)->transfer($this->tenantCompany(), $order, $destinationId, $user);
+        } catch (ValidationException $exception) {
+            return $this->validationErrorSummary($exception);
+        }
+
+        $this->selectTable($transferred->table_id);
+
+        Notification::make()
+            ->success()
+            ->title('Comanda transferida')
+            ->body($transferred->diningTableLabel())
+            ->send();
+
+        return null;
     }
 
     public function cancelTab(): void

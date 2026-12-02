@@ -11,6 +11,7 @@ use App\Enums\SaleOrigin;
 use App\Enums\SaleStatus;
 use App\Filament\App\Pages\FloorServicePage;
 use App\Filament\App\Pages\KitchenDisplayPage;
+use App\Filament\App\Resources\Orders\Pages\ViewOrder;
 use App\Models\DiningTable;
 use App\Models\FinancialAccount;
 use App\Models\Order;
@@ -204,6 +205,148 @@ class FloorServiceTest extends TestCase
         $this->assertStringContainsString('Comanda', (string) $sale->notes);
         $this->assertStringContainsString('Mesa 8', (string) $sale->notes);
         $this->assertNull($table->fresh()->currentOrder());
+    }
+
+    public function test_split_checkout_validates_the_total_and_records_each_payment_in_the_receipt(): void
+    {
+        $setup = $this->createRestaurantSetup();
+        $user = $this->createCompanyUser($setup['company']);
+        $table = DiningTable::factory()->forCompany($setup['company'])->create(['number' => 1]);
+        $floor = app(FloorOrderService::class);
+        $order = $floor->open($setup['company'], $table, $user);
+        $order = $floor->addItem($setup['company'], $order, $setup['burger']->id, 1, user: $user);
+
+        $this->authenticateForAppTenant($user, $setup['company']);
+
+        $payments = [
+            ['method' => 'pix', 'amount_cents' => 1201],
+            ['method' => 'debit_card', 'amount_cents' => 1299],
+        ];
+
+        $page = Livewire::test(FloorServicePage::class)
+            ->call('selectTable', $table->id)
+            ->assertSee('Pagamento único')
+            ->assertSee('Dividir por valor')
+            ->assertSee('Dividir em partes iguais')
+            ->call('closeTab', $order->id, 2400, $payments)
+            ->assertReturned('O total da comanda mudou. Volte e abra o fechamento novamente.')
+            ->call('closeTab', $order->id, 2500, [
+                ['method' => 'pix', 'amount_cents' => 2499],
+                ['method' => 'cash', 'amount_cents' => 0],
+            ])
+            ->assertReturned('Informe uma forma de pagamento e um valor positivo em cada parte.')
+            ->call('closeTab', $order->id, 2500, [
+                ['method' => 'pix', 'amount_cents' => 1200],
+                $payments[1],
+            ])
+            ->assertReturned('A soma dos pagamentos deve ser igual ao total da comanda.')
+            ->assertSet('selectedTableId', $table->id);
+
+        $this->assertNull($order->fresh()->floor_payments);
+        $this->assertTrue($order->fresh()->isOpen());
+
+        $page->call('closeTab', $order->id, 2500, $payments)
+            ->assertSet('selectedTableId', null);
+
+        $closed = $order->fresh();
+        $this->assertNull($closed->payment_method);
+        $this->assertSame($payments, $closed->floor_payments);
+        $this->assertNull($table->fresh()->currentOrder());
+
+        $this->get(route('orders.receipt', ['company' => $setup['company'], 'order' => $closed]))
+            ->assertOk()
+            ->assertSee('PIX')
+            ->assertSee('R$ 12,01')
+            ->assertSee('Cartão de débito')
+            ->assertSee('R$ 12,99');
+
+        Livewire::test(ViewOrder::class, ['record' => $closed->id])
+            ->assertSee('PIX · R$ 12,01')
+            ->assertSee('Cartão de débito · R$ 12,99');
+    }
+
+    public function test_split_checkout_registers_each_payment_in_one_sale(): void
+    {
+        $setup = $this->createRestaurantSetup([
+            'enabled_modules' => [CompanyModule::Orders->value, CompanyModule::Sales->value, CompanyModule::Finance->value],
+        ]);
+        $user = $this->createCompanyUser($setup['company']);
+        FinancialAccount::factory()->forCompany($setup['company'])->create(['is_default_receipt_account' => true]);
+        $table = DiningTable::factory()->forCompany($setup['company'])->create();
+        $floor = app(FloorOrderService::class);
+        $order = $floor->open($setup['company'], $table, $user);
+        $order = $floor->addItem($setup['company'], $order, $setup['burger']->id, 1, user: $user);
+
+        $closed = $floor->closeWithPayments($setup['company'], $order, [
+            ['method' => 'pix', 'amount_cents' => 834],
+            ['method' => 'credit_card', 'amount_cents' => 833],
+            ['method' => 'credit_card', 'amount_cents' => 833],
+        ], $user);
+
+        $sale = $closed->sale()->with('payments')->firstOrFail();
+        $this->assertSame(SaleStatus::Paid, $sale->status);
+        $this->assertSame('25.00', $sale->paid_amount);
+        $this->assertEqualsCanonicalizing(
+            [['pix', '8.34'], ['credit_card', '8.33'], ['credit_card', '8.33']],
+            $sale->payments->map(fn ($payment) => [$payment->method->value, $payment->amount])->all(),
+        );
+        $this->assertSame(1, Sale::query()->where('company_id', $setup['company']->id)->count());
+    }
+
+    public function test_transfer_rejects_unavailable_tables_and_moves_the_same_order_to_the_kitchen_destination(): void
+    {
+        $setup = $this->createRestaurantSetup();
+        $other = $this->createRestaurantSetup(['slug' => 'other-floor']);
+        $company = $setup['company'];
+        $user = $this->createCompanyUser($company);
+        $source = DiningTable::factory()->forCompany($company)->create(['number' => 1]);
+        $destination = DiningTable::factory()->forCompany($company)->create(['number' => 2, 'name' => 'Varanda']);
+        $occupied = DiningTable::factory()->forCompany($company)->create(['number' => 3]);
+        $inactive = DiningTable::factory()->forCompany($company)->create(['number' => 4, 'is_active' => false]);
+        $foreign = DiningTable::factory()->forCompany($other['company'])->create();
+        $floor = app(FloorOrderService::class);
+        $order = $floor->open($company, $source, $user, 'Ana');
+        $order = $floor->addItem($company, $order, $setup['burger']->id, 1, user: $user);
+        $order = app(OrderService::class)->advance($company, $order, $user);
+        $floor->open($company, $occupied, $user);
+
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(FloorServicePage::class)
+            ->call('selectTable', $source->id)
+            ->call('transferTab', $order->id, $occupied->id)
+            ->assertReturned('Esta mesa já tem uma comanda aberta.')
+            ->call('transferTab', $order->id, $inactive->id)
+            ->assertReturned('Esta mesa está inativa.')
+            ->call('transferTab', $order->id, $foreign->id)
+            ->assertReturned('Selecione uma mesa livre do salão.')
+            ->assertSet('selectedTableId', $source->id)
+            ->call('transferTab', $order->id, $destination->id)
+            ->assertSet('selectedTableId', $destination->id)
+            ->assertSee('Histórico de transferências');
+
+        $moved = $destination->fresh()->currentOrder();
+        $this->assertSame($order->id, $moved->id);
+        $this->assertSame($order->number, $moved->number);
+        $this->assertSame($order->status, $moved->status);
+        $this->assertSame('Ana', $moved->customer_name);
+        $this->assertSame($order->items()->value('id'), $moved->items()->value('id'));
+        $this->assertSame($source->id, $moved->table_transfers[0]['from_table_id']);
+        $this->assertSame($destination->id, $moved->table_transfers[0]['to_table_id']);
+        $this->assertSame($user->id, $moved->table_transfers[0]['user_id']);
+        $this->assertNull($source->fresh()->currentOrder());
+
+        Livewire::test(KitchenDisplayPage::class)
+            ->assertSee('Mesa 2 — Varanda')
+            ->assertSee('X-Burguer')
+            ->assertDontSee('Mesa 1');
+
+        $floor->close($company, $moved, PaymentMethod::Pix, $user);
+
+        Livewire::test(ViewOrder::class, ['record' => $moved->id])
+            ->assertSee('Histórico de transferências')
+            ->assertSee('Mesa 1 → Mesa 2 — Varanda')
+            ->assertSee($user->name);
     }
 
     public function test_companies_do_not_share_tables_tabs_or_receipts(): void

@@ -1,6 +1,8 @@
 @php
     use App\Enums\OrderStatus;
+    use App\Enums\PaymentMethod;
     use App\Support\CompanyDateTime;
+    use App\Support\Money;
 
     $width = (int) $paperMm;
     $contentWidth = max(48, $width - 4);
@@ -111,7 +113,18 @@
     </table>
 
     @if ($order->status === OrderStatus::Completed)
-        <p>Pagamento: {{ $order->payment_method?->label() ?? 'Não informado' }}</p>
+        @if ($order->floor_payments)
+            <table>
+                @foreach ($order->floor_payments as $payment)
+                    <tr>
+                        <td>{{ PaymentMethod::from($payment['method'])->label() }}</td>
+                        <td class="right">{{ Money::formatCents($payment['amount_cents']) }}</td>
+                    </tr>
+                @endforeach
+            </table>
+        @else
+            <p>Pagamento: {{ $order->payment_method?->label() ?? 'Não informado' }}</p>
+        @endif
     @elseif ($order->status === OrderStatus::Cancelled)
         <p><strong>{{ $order->isFloorOrder() ? 'Comanda cancelada' : 'Pedido cancelado' }}</strong></p>
         @if (filled($order->cancel_reason))
