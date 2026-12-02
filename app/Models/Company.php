@@ -202,12 +202,19 @@ class Company extends Model
         ]);
     }
 
-    public function activeAdminsCount(): int
+    /** @return BelongsToMany<User, $this> */
+    public function activeAdmins(): BelongsToMany
     {
         return $this->users()
             ->wherePivot('role', CompanyRole::CompanyAdmin->value)
             ->wherePivot('is_active', true)
-            ->count();
+            ->where('users.is_active', true)
+            ->where('users.is_super_admin', false);
+    }
+
+    public function activeAdminsCount(): int
+    {
+        return $this->activeAdmins()->count();
     }
 
     /**

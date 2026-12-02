@@ -160,10 +160,7 @@ class AdminDashboardAggregator
     {
         return Company::query()
             ->withCount([
-                'users as active_admins_count' => function ($query): void {
-                    $query->where('company_user.role', 'company_admin')
-                        ->where('company_user.is_active', true);
-                },
+                'activeAdmins',
                 'appointments as appointments_last_7_days_count' => function ($query) use ($todayStart): void {
                     $query->where('start_at', '>=', $todayStart->subDays(6));
                 },

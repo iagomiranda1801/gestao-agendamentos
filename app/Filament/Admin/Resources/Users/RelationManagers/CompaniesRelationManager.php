@@ -22,6 +22,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\QueryException;
+use Illuminate\Validation\ValidationException;
 
 class CompaniesRelationManager extends RelationManager
 {
@@ -156,16 +157,23 @@ class CompaniesRelationManager extends RelationManager
             ->recordActions([
                 EditAction::make()
                     ->label('Editar vínculo')
-                    ->before(function (Company $record, array $data): void {
+                    ->databaseTransaction()
+                    ->before(function (Company $record, array $data, EditAction $action): void {
+                        Company::query()->whereKey($record)->lockForUpdate()->firstOrFail();
                         $this->membershipAuditBefore[$record->getKey()] = app(AdminAuditService::class)
                             ->membershipSnapshot($record, $this->getOwnerRecord());
 
-                        app(CompanyMembershipGuard::class)->ensureCanRemoveLastActiveAdmin(
-                            $record,
-                            $this->getOwnerRecord(),
-                            CompanyRole::from($data['role']),
-                            (bool) ($data['is_active'] ?? true),
-                        );
+                        try {
+                            app(CompanyMembershipGuard::class)->ensureCanUpdate(
+                                $record,
+                                $this->getOwnerRecord(),
+                                CompanyRole::from($data['role']),
+                                (bool) ($data['is_active'] ?? true),
+                            );
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title($exception->getMessage())->danger()->send();
+                            $action->halt();
+                        }
                     })
                     ->after(function (Company $record): void {
                         $user = $this->getOwnerRecord();
@@ -180,17 +188,14 @@ class CompaniesRelationManager extends RelationManager
                     }),
                 DetachAction::make()
                     ->label('Desvincular')
+                    ->databaseTransaction()
                     ->before(function (Company $record, DetachAction $action): void {
+                        Company::query()->whereKey($record)->lockForUpdate()->firstOrFail();
                         $this->membershipAuditBefore[$record->getKey()] = app(AdminAuditService::class)
                             ->membershipSnapshot($record, $this->getOwnerRecord());
 
                         try {
-                            app(CompanyMembershipGuard::class)->ensureCanRemoveLastActiveAdmin(
-                                $record,
-                                $this->getOwnerRecord(),
-                                CompanyRole::CompanyAdmin,
-                                false,
-                            );
+                            app(CompanyMembershipGuard::class)->ensureCanDetach($record, [$this->getOwnerRecord()->getKey()]);
                         } catch (\InvalidArgumentException $exception) {
                             Notification::make()
                                 ->title($exception->getMessage())
@@ -222,9 +227,25 @@ class CompaniesRelationManager extends RelationManager
                 BulkActionGroup::make([
                     DetachBulkAction::make()
                         ->label('Desvincular selecionados')
-                        ->before(function ($records): void {
+                        ->databaseTransaction()
+                        ->before(function (DetachBulkAction $action, $records): void {
                             $audit = app(AdminAuditService::class);
                             $user = $this->getOwnerRecord();
+
+                            $companies = Company::query()->whereKey($records->modelKeys())->orderBy('id')->lockForUpdate()->get();
+                            try {
+                                foreach ($companies as $company) {
+                                    app(CompanyMembershipGuard::class)->ensureCanDetach($company, [$user->getKey()]);
+                                }
+                            } catch (\InvalidArgumentException $exception) {
+                                Notification::make()
+                                    ->title($exception->getMessage())
+                                    ->danger()
+                                    ->send();
+
+                                $action->halt();
+                            }
+
                             $this->membershipAuditBefore = $records
                                 ->mapWithKeys(fn (Company $company): array => [$company->getKey() => $audit->membershipSnapshot($company, $user)])
                                 ->all();

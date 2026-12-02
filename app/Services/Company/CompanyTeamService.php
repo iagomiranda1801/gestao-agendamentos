@@ -69,9 +69,7 @@ class CompanyTeamService
         return DB::transaction(function () use ($company, $user, $data, $role, $active, $actor): User {
             Company::query()->whereKey($company)->lockForUpdate()->firstOrFail();
             $this->authorizeManager($company);
-            if ($this->membershipGuard->wouldRemoveLastActiveAdmin($company, $user, $role, $active)) {
-                throw ValidationException::withMessages(['role' => 'Não é possível remover ou desativar o último administrador ativo da empresa.']);
-            }
+            $this->membershipGuard->ensureCanUpdate($company, $user, $role, $active);
             $before = $this->snapshot($company, $user);
             $payload = ['name' => $data['name'], 'email' => $data['email']];
             if (filled($data['password'] ?? null)) {

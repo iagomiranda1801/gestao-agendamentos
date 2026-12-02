@@ -5,46 +5,36 @@ namespace App\Services\Company;
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\User;
+use Illuminate\Validation\ValidationException;
 
 class CompanyMembershipGuard
 {
-    public function wouldRemoveLastActiveAdmin(Company $company, User $user, ?CompanyRole $newRole = null, ?bool $newIsActive = null): bool
+    public const LAST_ACTIVE_ADMIN_MESSAGE = 'Não é possível remover ou desativar o último administrador ativo da empresa.';
+
+    public function ensureCanUpdate(Company $company, User $user, CompanyRole $role, bool $isActive): void
     {
-        $pivot = $company->users()
-            ->where('users.id', $user->id)
-            ->first()
-            ?->pivot;
-
-        if (! $pivot) {
-            return false;
+        if ($role === CompanyRole::CompanyAdmin && $isActive) {
+            return;
         }
 
-        $currentRole = $pivot->role instanceof CompanyRole
-            ? $pivot->role
-            : CompanyRole::from($pivot->role);
-
-        $currentIsActive = (bool) $pivot->is_active;
-
-        if ($currentRole !== CompanyRole::CompanyAdmin || ! $currentIsActive) {
-            return false;
+        if ($this->wouldDetachLastActiveAdmin($company, [$user->getKey()])) {
+            throw ValidationException::withMessages(['role' => self::LAST_ACTIVE_ADMIN_MESSAGE]);
         }
-
-        $willRemainAdmin = ($newRole ?? $currentRole) === CompanyRole::CompanyAdmin
-            && ($newIsActive ?? $currentIsActive);
-
-        if ($willRemainAdmin) {
-            return false;
-        }
-
-        return $company->activeAdminsCount() <= 1;
     }
 
-    public function ensureCanRemoveLastActiveAdmin(Company $company, User $user, ?CompanyRole $newRole = null, ?bool $newIsActive = null): void
+    /** @param list<int> $userIds */
+    public function ensureCanDetach(Company $company, array $userIds): void
     {
-        if ($this->wouldRemoveLastActiveAdmin($company, $user, $newRole, $newIsActive)) {
-            throw new \InvalidArgumentException(
-                'Não é possível remover ou desativar o último administrador ativo da empresa.'
-            );
+        if ($this->wouldDetachLastActiveAdmin($company, $userIds)) {
+            throw new \InvalidArgumentException(self::LAST_ACTIVE_ADMIN_MESSAGE);
         }
+    }
+
+    /** @param list<int> $userIds */
+    protected function wouldDetachLastActiveAdmin(Company $company, array $userIds): bool
+    {
+        $adminIds = $company->activeAdmins()->lockForUpdate()->pluck('users.id')->all();
+
+        return $adminIds !== [] && array_diff($adminIds, $userIds) === [];
     }
 }
