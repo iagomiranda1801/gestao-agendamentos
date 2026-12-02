@@ -12,15 +12,18 @@ use App\Filament\App\Resources\ClinicalEntries\Pages\ListClinicalEntries;
 use App\Filament\App\Resources\ClinicalEntries\Pages\ViewClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Schemas\ClinicalEntryForm;
 use App\Models\DentalClinicalEntry;
+use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 class ClinicalEntryResource extends Resource
@@ -64,12 +67,14 @@ class ClinicalEntryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('occurred_at')->label('Data')->dateTime('d/m/Y H:i')->sortable(),
+            TextColumn::make('created_at')->label('Data do registro')
+                ->dateTime('d/m/Y H:i', timezone: fn (): string => CompanyDateTime::timezone(Filament::getTenant()))
+                ->placeholder('—')->sortable(),
             TextColumn::make('client.name')->label('Paciente')->searchable()->sortable(),
             TextColumn::make('professional.name')->label(CompanyTerminology::professional())->searchable(),
             TextColumn::make('procedure_performed')->label('Procedimento')->limit(50)->placeholder('—'),
             TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
-        ])->defaultSort('occurred_at', 'desc')
+        ])->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('created_at')->orderByDesc('id'))
             ->recordActions([
                 ViewAction::make()
                     ->label('Visualizar')

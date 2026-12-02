@@ -16,6 +16,7 @@ use App\Services\Clinical\ClinicalAuditService;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Company\CompanyPermissionService;
 use App\Support\ClinicalAttachmentTypes;
+use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -49,7 +50,7 @@ class ViewPatientRecord extends ViewRecord
         /** @var Company $company */ $company = Filament::getTenant();
         /** @var Client $patient */ $patient = $this->getRecord();
         $patient->loadMissing([
-            'dentalProfile', 'activeClinicalAlerts', 'clinicalEntries.professional', 'treatmentPlans.professional',
+            'dentalProfile', 'activeClinicalAlerts', 'treatmentPlans.professional',
             'dentalAnamneses.reviewer', 'clinicalAttachments', 'clinicalAuditEvents',
         ]);
 
@@ -97,12 +98,17 @@ class ViewPatientRecord extends ViewRecord
                 ])->columns(3),
             ])->visible(fn (): bool => $this->canViewClinical()),
             Section::make('Evoluções recentes')->schema([
-                RepeatableEntry::make('clinicalEntries')->label('')->schema([
-                    TextEntry::make('occurred_at')->label('Data')->dateTime('d/m/Y H:i'),
-                    TextEntry::make('professional.name')->label(CompanyTerminology::professional()),
-                    TextEntry::make('procedure_performed')->label('Procedimento')->placeholder('—'),
-                    TextEntry::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
-                ])->columns(4),
+                RepeatableEntry::make('clinicalEntries')->label('')
+                    ->state(fn (Client $record) => $record->clinicalEntries()
+                        ->latest('created_at')->orderByDesc('id')->with('professional')->get())
+                    ->schema([
+                        TextEntry::make('created_at')->label('Data do registro')
+                            ->dateTime('d/m/Y H:i', timezone: fn (): string => CompanyDateTime::timezone(Filament::getTenant()))
+                            ->placeholder('—'),
+                        TextEntry::make('professional.name')->label(CompanyTerminology::professional()),
+                        TextEntry::make('procedure_performed')->label('Procedimento')->placeholder('—'),
+                        TextEntry::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
+                    ])->columns(4),
             ])->visible(fn (): bool => $this->canViewClinical()),
             Section::make('Anamneses')->schema([
                 RepeatableEntry::make('dentalAnamneses')->label('')->schema([
@@ -132,7 +138,8 @@ class ViewPatientRecord extends ViewRecord
             ])->visible(fn (): bool => $this->canViewClinical()),
             Section::make('Histórico de acesso e alterações')->schema([
                 RepeatableEntry::make('clinicalAuditEvents')->hiddenLabel()->schema([
-                    TextEntry::make('occurred_at')->label('Data')->dateTime('d/m/Y H:i'),
+                    TextEntry::make('occurred_at')->label('Data')
+                        ->dateTime('d/m/Y H:i', timezone: fn (): string => CompanyDateTime::timezone(Filament::getTenant())),
                     TextEntry::make('action')->label('O que aconteceu')->formatStateUsing(fn (?string $state): string => static::auditActionLabel($state)),
                     TextEntry::make('entity_type')->label('Registro')->formatStateUsing(fn (?string $state): string => static::auditEntityLabel($state)),
                 ])->columns(3)->visible(fn (): bool => $this->getRecord()->clinicalAuditEvents->isNotEmpty()),

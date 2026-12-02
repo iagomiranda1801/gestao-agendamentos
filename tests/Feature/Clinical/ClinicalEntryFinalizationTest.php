@@ -6,6 +6,7 @@ use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Enums\CompanyProfile;
 use App\Enums\CompanyRole;
+use App\Filament\App\Resources\Clients\Pages\ViewPatientRecord;
 use App\Filament\App\Resources\ClinicalEntries\ClinicalEntryResource;
 use App\Filament\App\Resources\ClinicalEntries\Pages\CreateClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Pages\EditClinicalEntry;
@@ -18,6 +19,7 @@ use App\Models\Professional;
 use App\Services\Clinical\DentalClinicalEntryService;
 use App\Services\Clinical\DentalClinicSettingService;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -40,6 +42,171 @@ class ClinicalEntryFinalizationTest extends TestCase
         $this->authenticateForAppTenant($author, $company);
 
         return [$company, $author, $professional, $client, $entry];
+    }
+
+    public function test_lists_show_registration_time_in_sao_paulo_even_when_the_clinical_date_is_in_the_future(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-09 23:00:00', 'UTC'));
+        [$company, $author, $professional, $client, $earlier] = $this->setupEntry();
+        $earlier->forceFill(['occurred_at' => '2026-12-13 01:49:00'])->save();
+        $this->travelTo(Carbon::parse('2026-11-10 01:15:00', 'UTC'));
+        $later = app(DentalClinicalEntryService::class)->createDraft($company, $client, $professional, $author, [
+            'occurred_at' => '2026-11-08 17:25:00',
+            'procedure_performed' => 'Registro mais recente',
+        ]);
+
+        Livewire::test(ListClinicalEntries::class)
+            ->assertCanSeeTableRecords([$later, $earlier], inOrder: true)
+            ->assertSee('Data do registro')
+            ->assertSeeInOrder(['09/11/2026 22:15', '09/11/2026 20:00'])
+            ->assertDontSee('12/12/2026 22:49');
+
+        $patient = Livewire::test(ViewPatientRecord::class, ['record' => $client->id])
+            ->assertSeeInOrder(['09/11/2026 22:15', '09/11/2026 20:00'])
+            ->assertDontSee('12/12/2026 22:49')
+            ->call('$refresh');
+        $patient->assertSeeHtmlInOrder(['09/11/2026 22:15', '09/11/2026 20:00']);
+
+        Livewire::test(ViewClinicalEntry::class, ['record' => $later->id])
+            ->assertSeeInOrder(['Data do registro', '09/11/2026 22:15', 'Data do atendimento', '08/11/2026 14:25']);
+
+        $this->assertSame('2026-12-13 01:49:00', $earlier->fresh()->getRawOriginal('occurred_at'));
+    }
+
+    public function test_registration_order_is_stable_when_entries_have_the_same_timestamp(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-09 23:00:00', 'UTC'));
+        [$company, $author, $professional, $client, $earlier] = $this->setupEntry();
+        $later = app(DentalClinicalEntryService::class)->createDraft($company, $client, $professional, $author, [
+            'procedure_performed' => 'Registro de desempate',
+        ]);
+
+        $this->assertTrue($earlier->created_at->equalTo($later->created_at));
+        Livewire::test(ListClinicalEntries::class)
+            ->assertCanSeeTableRecords([$later, $earlier], inOrder: true)
+            ->call('$refresh')
+            ->assertCanSeeTableRecords([$later, $earlier], inOrder: true);
+
+        Livewire::test(ViewPatientRecord::class, ['record' => $client->id])
+            ->assertSeeHtmlInOrder(['Registro de desempate', 'Conduta anterior'])
+            ->call('$refresh')
+            ->assertSeeHtmlInOrder(['Registro de desempate', 'Conduta anterior']);
+    }
+
+    public function test_finalization_addenda_and_audit_use_local_time_across_utc_midnight(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-10 01:00:00', 'UTC'));
+        [$company, $author, , $client, $entry] = $this->setupEntry();
+        $company->users()->updateExistingPivot($author->id, ['role' => CompanyRole::CompanyAdmin->value]);
+        $service = app(DentalClinicalEntryService::class);
+        $this->travelTo(Carbon::parse('2026-11-10 01:05:00', 'UTC'));
+        $service->finalize($company, $entry, $author);
+        $this->travelTo(Carbon::parse('2026-11-10 01:10:00', 'UTC'));
+        $service->addAddendum($company, $entry, $author, 'Complemento', 'Orientação complementar');
+        $snapshot = $entry->fresh()->getRawOriginal();
+
+        Livewire::test(ViewClinicalEntry::class, ['record' => $entry->id])
+            ->assertSee('09/11/2026 22:00')
+            ->assertSee('09/11/2026 22:05')
+            ->assertSee('09/11/2026 22:10')
+            ->assertDontSee('10/11/2026 01:05');
+        Livewire::test(ViewPatientRecord::class, ['record' => $client->id])
+            ->assertSee('Histórico de acesso e alterações')
+            ->assertSee('09/11/2026 22:05')
+            ->assertSee('09/11/2026 22:10')
+            ->assertDontSee('10/11/2026 01:05')
+            ->call('$refresh')
+            ->assertSee('09/11/2026 22:10');
+
+        $this->assertSame($snapshot, $entry->fresh()->getRawOriginal());
+    }
+
+    public function test_creation_with_preselected_patient_prefills_local_time_and_saves_in_utc(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-09 23:00:00', 'UTC'));
+        [, , $professional, $client] = $this->setupEntry();
+
+        Livewire::withQueryParams(['client_id' => $client->id])->test(CreateClinicalEntry::class)
+            ->assertSet('data.client_id', $client->id)
+            ->assertSet('data.occurred_at', '2026-11-09 20:00')
+            ->fillForm(['professional_id' => $professional->id])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $entry = DentalClinicalEntry::latest('id')->firstOrFail();
+        $this->assertSame('2026-11-09 23:00:00', $entry->getRawOriginal('occurred_at'));
+        $this->assertSame('2026-11-09 23:00:00', $entry->getRawOriginal('created_at'));
+
+        Livewire::test(EditClinicalEntry::class, ['record' => $entry->id])
+            ->assertSet('data.occurred_at', '2026-11-09 20:00')
+            ->set('data.occurred_at', '2026-11-09T18:40')
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $entry->refresh();
+        $this->assertSame('2026-11-09 21:40:00', $entry->getRawOriginal('occurred_at'));
+        $this->assertSame('2026-11-09 23:00:00', $entry->getRawOriginal('created_at'));
+    }
+
+    public function test_forms_reject_a_future_clinical_date_when_creating_saving_and_finalizing(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-09 23:00:00', 'UTC'));
+        [, , $professional, $client, $entry] = $this->setupEntry();
+        $future = '2026-11-09T20:01';
+
+        Livewire::test(CreateClinicalEntry::class)
+            ->fillForm(['client_id' => $client->id, 'professional_id' => $professional->id])
+            ->set('data.occurred_at', $future)
+            ->call('create')
+            ->assertHasFormErrors(['occurred_at' => 'before_or_equal'])
+            ->assertSee(DentalClinicalEntryService::FUTURE_OCCURRENCE_MESSAGE);
+
+        Livewire::test(EditClinicalEntry::class, ['record' => $entry->id])
+            ->set('data.occurred_at', $future)
+            ->call('save')
+            ->assertHasFormErrors(['occurred_at' => 'before_or_equal']);
+
+        Livewire::test(EditClinicalEntry::class, ['record' => $entry->id])
+            ->set('data.occurred_at', $future)
+            ->callAction('finalize')
+            ->assertHasErrors(['data.occurred_at'])
+            ->assertNoRedirect();
+
+        $this->assertSame(1, DentalClinicalEntry::query()->count());
+        $this->assertSame('draft', $entry->fresh()->status);
+        $this->assertSame('2026-11-09 23:00:00', $entry->fresh()->getRawOriginal('occurred_at'));
+    }
+
+    public function test_service_rejects_future_dates_and_requires_a_legacy_draft_to_be_corrected(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-09 23:00:00', 'UTC'));
+        [$company, $author, $professional, $client, $entry] = $this->setupEntry();
+        $service = app(DentalClinicalEntryService::class);
+        $future = ['occurred_at' => '2026-11-09T20:01:00-03:00'];
+        $entry->forceFill(['occurred_at' => '2026-12-13 01:49:00'])->save();
+
+        foreach ([
+            fn () => $service->createDraft($company, $client, $professional, $author, $future),
+            fn () => $service->updateDraft($company, $entry, $author, $future),
+            fn () => $service->updateDraft($company, $entry, $author, ['guidance' => 'Não deve persistir']),
+            fn () => $service->finalize($company, $entry, $author),
+        ] as $save) {
+            try {
+                $save();
+                $this->fail('Uma data de atendimento futura foi aceita.');
+            } catch (ValidationException $exception) {
+                $this->assertSame([DentalClinicalEntryService::FUTURE_OCCURRENCE_MESSAGE], $exception->errors()['occurred_at']);
+            }
+        }
+
+        $this->assertSame(1, DentalClinicalEntry::query()->count());
+        $this->assertSame('draft', $entry->fresh()->status);
+        $this->assertNull($entry->fresh()->guidance);
+
+        $service->updateAndFinalize($company, $entry, $author, ['occurred_at' => '2026-11-09T18:40:00-03:00']);
+
+        $this->assertSame('finalized', $entry->status);
+        $this->assertSame('2026-11-09 21:40:00', $entry->getRawOriginal('occurred_at'));
     }
 
     public function test_finalize_saves_current_form_and_redirects_to_accessible_read_only_view(): void
@@ -98,7 +265,7 @@ class ClinicalEntryFinalizationTest extends TestCase
 
         $page = Livewire::test(CreateClinicalEntry::class)->fillForm([
             'client_id' => $client->id, 'professional_id' => $professional->id,
-            'occurred_at' => now()->format('Y-m-d H:i:s'), 'clinical_assessment' => 'Nova avaliação',
+            'clinical_assessment' => 'Nova avaliação',
         ])->call('create')->assertHasNoFormErrors();
         $new = DentalClinicalEntry::latest('id')->firstOrFail();
         $this->assertNotSame($entry->id, $new->id);

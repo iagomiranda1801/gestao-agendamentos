@@ -4,6 +4,8 @@ namespace App\Filament\App\Resources\ClinicalEntries\Schemas;
 
 use App\Models\Company;
 use App\Models\Professional;
+use App\Services\Clinical\DentalClinicalEntryService;
+use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -25,7 +27,13 @@ class ClinicalEntryForm
             Section::make('Identificação')->schema([
                 Select::make('client_id')->label('Paciente')->relationship('client', 'name', fn (Builder $query): Builder => $query->where('company_id', Filament::getTenant()?->getKey())->active())->searchable()->preload()->required()->disabled($disabled),
                 Select::make('professional_id')->label(CompanyTerminology::professional())->options(fn (): array => self::professionalOptions())->required()->searchable()->disabled($disabled),
-                DateTimePicker::make('occurred_at')->label('Data e hora')->seconds(false)->default(now())->required()->disabled($disabled),
+                DateTimePicker::make('occurred_at')->label('Data do atendimento')
+                    ->seconds(false)
+                    ->timezone(fn (): string => CompanyDateTime::timezone(Filament::getTenant()))
+                    ->default(fn () => CompanyDateTime::nowUtc())
+                    ->maxDate(fn (): string => CompanyDateTime::nowLocal(Filament::getTenant())->format('Y-m-d\TH:i'))
+                    ->validationMessages(['before_or_equal' => DentalClinicalEntryService::FUTURE_OCCURRENCE_MESSAGE])
+                    ->required()->disabled($disabled),
                 TagsInput::make('teeth')->label('Dentes envolvidos')->placeholder('Ex.: 11')->disabled($disabled)->visible(fn (): bool => self::isDentalTenant()),
             ])->columns(2),
             Section::make('Registro clínico')->schema([

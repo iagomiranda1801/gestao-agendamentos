@@ -9,11 +9,16 @@ use App\Models\DentalClinicalEntry;
 use App\Models\DentalClinicalEntryAddendum;
 use App\Models\Professional;
 use App\Models\User;
+use App\Support\CompanyDateTime;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class DentalClinicalEntryService
 {
+    public const FUTURE_OCCURRENCE_MESSAGE = 'A data do atendimento não pode estar no futuro.';
+
     public function __construct(protected ClinicalAuthorizationService $authorization, protected ClinicalAuditService $audit) {}
 
     /** @param array<string, mixed> $data */
@@ -24,7 +29,9 @@ class DentalClinicalEntryService
 
         return DB::transaction(function () use ($company, $client, $professional, $user, $data): DentalClinicalEntry {
             unset($data['company_id'], $data['client_id'], $data['author_id'], $data['status'], $data['finalized_at']);
-            $entry = new DentalClinicalEntry($data + ['occurred_at' => now(), 'status' => 'draft']);
+            $data += ['occurred_at' => CompanyDateTime::nowUtc(), 'status' => 'draft'];
+            $data['occurred_at'] = $this->validOccurrence($data['occurred_at']);
+            $entry = new DentalClinicalEntry($data);
             $entry->company_id = $company->getKey();
             $entry->client_id = $client->getKey();
             $entry->professional_id = $professional->getKey();
@@ -44,7 +51,7 @@ class DentalClinicalEntryService
             $client = $this->clientFor($company, $locked);
             $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
             $this->assertDraftAndAuthor($locked, $user);
-            $locked->update($this->draftChanges($data));
+            $locked->update($this->draftChanges($locked, $data));
             $this->audit->record($company, $client, $user, 'clinical_entry.updated', $locked);
 
             return $locked;
@@ -75,8 +82,8 @@ class DentalClinicalEntryService
 
             if ($data !== null) {
                 $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
-                $locked->fill($this->draftChanges($data));
             }
+            $locked->fill($this->draftChanges($locked, $data ?? []));
 
             if (blank($locked->clinical_assessment) && blank($locked->procedure_performed)) {
                 throw ValidationException::withMessages(['clinical_assessment' => 'Informe a avaliação clínica ou o procedimento realizado.']);
@@ -123,12 +130,34 @@ class DentalClinicalEntryService
     }
 
     /** @param array<string, mixed> $data */
-    protected function draftChanges(array $data): array
+    protected function draftChanges(DentalClinicalEntry $entry, array $data): array
     {
         unset($data['company_id'], $data['client_id'], $data['professional_id'], $data['author_id'],
             $data['appointment_id'], $data['attendance_id'], $data['status'], $data['finalized_at']);
 
+        if (array_key_exists('occurred_at', $data)) {
+            $data['occurred_at'] = $this->validOccurrence($data['occurred_at']);
+        } else {
+            $this->validOccurrence($entry->occurred_at);
+        }
+
         return $data;
+    }
+
+    protected function validOccurrence(mixed $value): CarbonImmutable
+    {
+        Validator::make(['occurred_at' => $value], ['occurred_at' => ['required', 'date']], [], [
+            'occurred_at' => 'data do atendimento',
+        ])->validate();
+
+        // Filament submits the clinical date in UTC. Other callers can supply an explicit offset.
+        $occurredAt = CarbonImmutable::parse($value, 'UTC')->utc();
+
+        if ($occurredAt->isAfter(CompanyDateTime::nowUtc())) {
+            throw ValidationException::withMessages(['occurred_at' => self::FUTURE_OCCURRENCE_MESSAGE]);
+        }
+
+        return $occurredAt;
     }
 
     protected function clientFor(Company $company, DentalClinicalEntry $entry): Client

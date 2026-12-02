@@ -19,7 +19,7 @@ class CreateClinicalEntry extends CreateRecord
     {
         parent::mount();
         if ($clientId = request()->integer('client_id')) {
-            $this->form->fill(array_merge($this->data ?? [], ['client_id' => $clientId]));
+            $this->data['client_id'] = $clientId;
         }
     }
 

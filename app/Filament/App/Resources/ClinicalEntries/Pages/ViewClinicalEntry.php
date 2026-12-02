@@ -85,7 +85,8 @@ class ViewClinicalEntry extends ViewRecord
                 TextEntry::make('client.name')->label('Paciente'),
                 TextEntry::make('professional.name')->label(CompanyTerminology::professional()),
                 TextEntry::make('author.name')->label('Autor'),
-                TextEntry::make('occurred_at')->label('Data e hora')->dateTime('d/m/Y H:i', timezone: $timezone),
+                TextEntry::make('created_at')->label('Data do registro')->dateTime('d/m/Y H:i', timezone: $timezone)->placeholder('—'),
+                TextEntry::make('occurred_at')->label('Data do atendimento')->dateTime('d/m/Y H:i', timezone: $timezone),
                 TextEntry::make('status')->label('Status')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'finalized' ? 'Finalizada' : 'Rascunho'),
                 TextEntry::make('finalized_at')->label('Finalizada em')->dateTime('d/m/Y H:i', timezone: $timezone)->placeholder('—'),
