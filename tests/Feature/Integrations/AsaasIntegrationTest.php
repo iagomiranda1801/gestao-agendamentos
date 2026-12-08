@@ -8,6 +8,7 @@ use App\Enums\CompanyProfile;
 use App\Enums\CompanyRole;
 use App\Enums\ReceivableStatus;
 use App\Filament\App\Pages\AsaasSettingsPage;
+use App\Filament\App\Resources\Receivables\Pages\ListReceivables;
 use App\Models\AsaasCharge;
 use App\Models\Client;
 use App\Models\Company;
@@ -27,6 +28,7 @@ use App\Services\Tattoo\TattooAIConversationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\TestCase;
 
@@ -124,6 +126,25 @@ class AsaasIntegrationTest extends TestCase
             ->where('company_id', $company->id)
             ->where('reference_key', 'like', 'customer-payment:%:inbound')
             ->count());
+    }
+
+    public function test_receivable_linked_to_asaas_stays_open_when_exclusion_is_requested(): void
+    {
+        $company = $this->createSchedulingCompany();
+        $this->enableAsaas($company, 'key-company-a');
+        $this->fakeAsaas();
+        $receivable = $this->openReceivable($company, '100.00');
+        $charge = app(AsaasChargeService::class)->createForReceivable(
+            $company, $receivable, AsaasBillingType::Pix, '100.00',
+        );
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+
+        Livewire::test(ListReceivables::class)
+            ->callTableAction('deleteReceivable', $receivable, ['reason' => 'Cobrança duplicada'])
+            ->assertNotified('A exclusão pelo sistema está indisponível para contas vinculadas a cobranças do Asaas.');
+
+        $this->assertSame(ReceivableStatus::Open, $receivable->fresh()->status);
+        $this->assertEquals($receivable->getKey(), $charge->fresh()->receivable_id);
     }
 
     public function test_whatsapp_deposit_uses_asaas_pix_and_confirms_without_receipt(): void

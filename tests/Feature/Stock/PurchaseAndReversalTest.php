@@ -2,16 +2,22 @@
 
 namespace Tests\Feature\Stock;
 
+use App\Enums\CompanyPermission;
+use App\Enums\CompanyRole;
+use App\Enums\PayableStatus;
 use App\Enums\StockDocumentStatus;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
 use App\Filament\App\Resources\Purchases\Pages\EditPurchase;
+use App\Filament\App\Resources\Purchases\Pages\ListPurchases;
 use App\Models\InventoryBalance;
 use App\Models\Payable;
 use App\Models\StockMovement;
+use App\Services\Financial\PayableService;
 use App\Services\Stock\StockDocumentPostingService;
 use App\Services\Stock\StockDocumentReversalService;
 use App\Services\Stock\StockDocumentService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Support\CreatesFinanceFixtures;
@@ -22,6 +28,107 @@ class PurchaseAndReversalTest extends TestCase
 {
     use CreatesFinanceFixtures;
     use CreatesStockFixtures;
+
+    public function test_administrator_can_delete_a_purchase_draft_from_the_list(): void
+    {
+        $company = $this->createCompany();
+        $user = $this->createCompanyUser($company);
+        $product = $this->createTrackedProduct($company);
+        $document = app(StockDocumentService::class)->createDraft(
+            $company,
+            StockDocumentType::Purchase,
+            ['occurred_at' => now()],
+            [['product_id' => $product->getKey(), 'quantity' => '2', 'unit_cost' => '5']],
+            $user,
+        );
+
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(ListPurchases::class)
+            ->assertTableActionVisible('deletePurchase', $document)
+            ->callTableAction('deletePurchase', $document)
+            ->assertHasNoActionErrors();
+
+        $this->assertModelMissing($document);
+        $this->assertDatabaseMissing('stock_document_items', ['stock_document_id' => $document->getKey()]);
+    }
+
+    public function test_manager_can_delete_a_posted_purchase_and_cancel_its_unpaid_bill(): void
+    {
+        $company = $this->createCompany();
+        $manager = $this->createCompanyUser($company, [], CompanyRole::Manager);
+        $product = $this->createTrackedProduct($company);
+        $purchase = $this->postPurchase($company, $manager, [
+            ['product_id' => $product->getKey(), 'quantity' => '5', 'unit_cost' => '20'],
+        ]);
+        $payable = app(PayableService::class)->createFromStockPurchase(
+            $company, $purchase, $this->createStockPurchaseCategory($company), $manager,
+        );
+
+        $this->authenticateForAppTenant($manager, $company);
+
+        Livewire::test(ListPurchases::class)
+            ->callTableAction('deletePurchase', $purchase, ['reason' => 'Compra duplicada'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(StockDocumentStatus::Reversed, $purchase->fresh()->status);
+        $this->assertSame('Compra duplicada', $purchase->fresh()->reversal_reason);
+        $this->assertSame(PayableStatus::Cancelled, $payable->fresh()->status);
+        $this->assertSame('0.0000', InventoryBalance::query()->where('product_id', $product->getKey())->value('quantity_on_hand'));
+    }
+
+    public function test_purchase_exclusion_keeps_the_bill_open_when_stock_cannot_be_reversed(): void
+    {
+        $company = $this->createCompany();
+        $user = $this->createCompanyUser($company);
+        $product = $this->createTrackedProduct($company);
+        $purchase = $this->postPurchase($company, $user, [
+            ['product_id' => $product->getKey(), 'quantity' => '5', 'unit_cost' => '20'],
+        ]);
+        $payable = app(PayableService::class)->createFromStockPurchase(
+            $company, $purchase, $this->createStockPurchaseCategory($company), $user,
+        );
+        $exit = app(StockDocumentService::class)->createDraft(
+            $company,
+            StockDocumentType::ManualExit,
+            ['occurred_at' => now(), 'notes' => 'Consumo interno'],
+            [['product_id' => $product->getKey(), 'quantity' => '1']],
+            $user,
+        );
+        app(StockDocumentPostingService::class)->post($company, $exit, $user);
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(ListPurchases::class)
+            ->callTableAction('deletePurchase', $purchase, ['reason' => 'Compra duplicada'])
+            ->assertNotified('Estorno impossível: saldo insuficiente para reverter '.$product->name.'.');
+
+        $this->assertSame(PayableStatus::Open, $payable->fresh()->status);
+        $this->assertSame(StockDocumentStatus::Posted, $purchase->fresh()->status);
+        $this->assertFalse($purchase->reversalDocument()->exists());
+    }
+
+    public function test_purchase_deletion_is_denied_to_staff_with_delegated_purchase_permissions(): void
+    {
+        $company = $this->createCompany();
+        $employee = $this->createCompanyUser($company, [], CompanyRole::Employee);
+        $company->users()->updateExistingPivot($employee->getKey(), [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::CreatePurchases->value, CompanyPermission::CancelPurchases->value],
+        ]);
+        $product = $this->createTrackedProduct($company);
+        $purchase = $this->postPurchase($company, $employee, [
+            ['product_id' => $product->getKey(), 'quantity' => '5', 'unit_cost' => '20'],
+        ]);
+
+        $this->authenticateForAppTenant($employee, $company);
+
+        Livewire::test(ListPurchases::class)
+            ->assertCanSeeTableRecords([$purchase])
+            ->assertTableActionHidden('deletePurchase', $purchase);
+
+        $this->expectException(AuthorizationException::class);
+        app(StockDocumentService::class)->deletePurchase($company, $purchase, $employee, 'Compra duplicada');
+    }
 
     public function test_draft_purchase_does_not_change_stock(): void
     {

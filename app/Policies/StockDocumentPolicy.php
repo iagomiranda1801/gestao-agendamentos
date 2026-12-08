@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\CompanyPermission;
+use App\Enums\CompanyRole;
 use App\Enums\StockDocumentType;
 use App\Models\StockDocument;
 use App\Models\User;
@@ -45,25 +46,35 @@ class StockDocumentPolicy
 
     public function reverse(User $user, StockDocument $document): bool
     {
-        if (! $this->recordBelongsToAccessibleTenant($user, $document->company) || ! $document->isPosted()) {
+        if (! $document->isPosted()) {
             return false;
         }
 
         if ($document->type === StockDocumentType::Purchase) {
-            return $this->allowsPermission($user, CompanyPermission::CancelPurchases, $document->company);
+            return $this->canCancelPurchase($user, $document);
         }
 
-        return $this->allowsPermission($user, CompanyPermission::CreateStockAdjustments, $document->company);
+        return $this->recordBelongsToAccessibleTenant($user, $document->company)
+            && $this->allowsPermission($user, CompanyPermission::CreateStockAdjustments, $document->company);
     }
 
     public function delete(User $user, StockDocument $document): bool
     {
-        return false;
+        return $document->type === StockDocumentType::Purchase
+            && ! $document->isReversed()
+            && $this->canCancelPurchase($user, $document);
     }
 
     public function deleteAny(User $user): bool
     {
         return false;
+    }
+
+    protected function canCancelPurchase(User $user, StockDocument $document): bool
+    {
+        return $this->recordBelongsToAccessibleTenant($user, $document->company)
+            && $this->userCanManageRecords($user, $document->company, CompanyRole::CompanyAdmin, CompanyRole::Manager)
+            && $this->allowsPermission($user, CompanyPermission::CancelPurchases, $document->company);
     }
 
     protected function allowsForDocument(User $user, StockDocument $document): bool

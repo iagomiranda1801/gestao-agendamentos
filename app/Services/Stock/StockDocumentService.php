@@ -10,8 +10,10 @@ use App\Models\StockDocument;
 use App\Models\StockDocumentItem;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Financial\PayableService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class StockDocumentService
@@ -65,7 +67,11 @@ class StockDocumentService
         array $items,
     ): StockDocument {
         return DB::transaction(function () use ($company, $document, $data, $items): StockDocument {
-            $this->ensureBelongsToCompany($company, $document);
+            $document = StockDocument::query()
+                ->whereKey($document->getKey())
+                ->where('company_id', $company->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
             $this->ensureIsDraft($document);
 
             $payload = $this->prepareDocumentPayload($data);
@@ -79,6 +85,39 @@ class StockDocumentService
 
             return $document->refresh()->load('items.product.measurementUnit');
         });
+    }
+
+    public function deletePurchase(Company $company, StockDocument $document, User $user, ?string $reason = null): void
+    {
+        DB::transaction(function () use ($company, $document, $user, $reason): void {
+            $locked = StockDocument::query()
+                ->whereKey($document->getKey())
+                ->where('company_id', $company->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $payable = $locked->isPosted() ? $locked->payable()->lockForUpdate()->first() : null;
+            Gate::forUser($user)->authorize('delete', $locked);
+
+            if ($locked->isDraft()) {
+                $locked->delete();
+
+                return;
+            }
+
+            $reason = trim((string) $reason);
+            if ($reason === '' || mb_strlen($reason) > 1000) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Informe o motivo da exclusão com até 1000 caracteres.',
+                ]);
+            }
+
+            if ($payable !== null && ! $payable->isCancelled()) {
+                app(PayableService::class)->cancel($company, $payable, $user, $reason);
+            }
+
+            app(StockDocumentReversalService::class)->reverse($company, $locked, $user, $reason);
+        }, attempts: 3);
     }
 
     public function ensureBelongsToCompany(Company $company, StockDocument $document): void

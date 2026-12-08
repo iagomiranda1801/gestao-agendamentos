@@ -3,10 +3,17 @@
 namespace App\Filament\App\Resources\Purchases\Tables;
 
 use App\Enums\StockDocumentStatus;
+use App\Models\StockDocument;
+use App\Services\Stock\StockDocumentService;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Validation\ValidationException;
 
 class PurchasesTable
 {
@@ -62,7 +69,44 @@ class PurchasesTable
             ->defaultSort('occurred_at', 'desc')
             ->recordActions([
                 EditAction::make(),
+                self::makeDeleteAction(),
             ])
             ->modifyQueryUsing(fn ($query) => $query->with(['supplier', 'creator']));
+    }
+
+    private static function makeDeleteAction(): Action
+    {
+        return Action::make('deletePurchase')
+            ->label('Excluir compra')
+            ->icon('heroicon-o-trash')
+            ->color('danger')
+            ->authorize(fn (StockDocument $record): bool => auth()->user()?->can('delete', $record) ?? false)
+            ->requiresConfirmation()
+            ->modalHeading('Excluir compra')
+            ->modalDescription(fn (StockDocument $record): string => $record->isDraft()
+                ? 'O rascunho e seus itens serão excluídos.'
+                : 'O estoque será estornado, a conta a pagar vinculada será cancelada se estiver em aberto, e a compra ficará no histórico como estornada.')
+            ->modalSubmitActionLabel('Excluir compra')
+            ->schema(fn (StockDocument $record): array => $record->isDraft() ? [] : [
+                Textarea::make('reason')
+                    ->label('Motivo da exclusão')
+                    ->required()
+                    ->maxLength(1000),
+            ])
+            ->action(function (StockDocument $record, array $data, Action $action): void {
+                try {
+                    app(StockDocumentService::class)->deletePurchase(
+                        Filament::getTenant(),
+                        $record,
+                        auth()->user(),
+                        $data['reason'] ?? null,
+                    );
+                } catch (ValidationException $exception) {
+                    Notification::make()->danger()->title($exception->getMessage())->send();
+                    $action->halt();
+                }
+
+                Notification::make()->success()->title('Compra excluída')->send();
+            });
     }
 }

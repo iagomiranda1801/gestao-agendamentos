@@ -47,6 +47,7 @@ class Receivable extends Model
             'status' => ReceivableStatus::class,
             'due_date' => 'date',
             'settled_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -96,6 +97,14 @@ class Receivable extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * @return HasMany<AsaasCharge, $this>
+     */
+    public function asaasCharges(): HasMany
+    {
+        return $this->hasMany(AsaasCharge::class);
     }
 
     public function isSettled(): bool

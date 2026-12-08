@@ -9,12 +9,14 @@ use App\Models\Company;
 use App\Models\Receivable;
 use App\Services\Asaas\AsaasChargeService;
 use App\Services\Asaas\CompanyAsaasSettingService;
+use App\Services\Financial\ReceivableService;
 use App\Support\CompanyDateTime;
 use App\Support\DecimalMoney;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
@@ -23,6 +25,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class ReceivablesTable
 {
@@ -124,8 +127,42 @@ class ReceivablesTable
             ->recordActions([
                 self::makeRegisterPaymentTableAction(),
                 self::makeAsaasChargeTableAction(),
+                self::makeDeleteAction(),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['attendance', 'client']));
+    }
+
+    private static function makeDeleteAction(): Action
+    {
+        return Action::make('deleteReceivable')
+            ->label('Excluir conta a receber')
+            ->icon('heroicon-o-trash')
+            ->color('danger')
+            ->authorize(fn (Receivable $record): bool => auth()->user()?->can('delete', $record) ?? false)
+            ->modalHeading('Excluir conta a receber')
+            ->modalDescription('Os pagamentos registrados serão estornados no sistema e a conta ficará no histórico como cancelada.')
+            ->modalSubmitActionLabel('Excluir conta')
+            ->schema([
+                Textarea::make('reason')
+                    ->label('Motivo da exclusão')
+                    ->required()
+                    ->maxLength(1000),
+            ])
+            ->action(function (Receivable $record, array $data, Action $action): void {
+                try {
+                    app(ReceivableService::class)->delete(
+                        Filament::getTenant(),
+                        $record,
+                        auth()->user(),
+                        $data['reason'],
+                    );
+                } catch (ValidationException $exception) {
+                    Notification::make()->danger()->title($exception->getMessage())->send();
+                    $action->halt();
+                }
+
+                Notification::make()->success()->title('Conta a receber excluída')->send();
+            });
     }
 
     protected static function makeAsaasChargeTableAction(): Action

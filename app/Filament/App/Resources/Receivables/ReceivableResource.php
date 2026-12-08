@@ -84,11 +84,6 @@ class ReceivableResource extends Resource
         return false;
     }
 
-    public static function canDelete(Model $record): bool
-    {
-        return false;
-    }
-
     protected static function requiredCompanyModule(): CompanyModule
     {
         return CompanyModule::Finance;

@@ -7,6 +7,7 @@ use App\Enums\CompanyPermission;
 use App\Enums\FinancialTransactionType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReceivableStatus;
+use App\Enums\SaleStatus;
 use App\Models\Attendance;
 use App\Models\Company;
 use App\Models\FinancialAccount;
@@ -19,6 +20,7 @@ use App\Services\Company\CompanyPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class ReceivableService
@@ -415,7 +417,12 @@ class ReceivableService
         abort_unless(app(CompanyPermissionService::class)->allows($user, $company, CompanyPermission::ReverseFinancialPayments), 403);
 
         return DB::transaction(function () use ($company, $payment, $user, $reason): Payment {
-            $lockedPayment = Payment::query()
+            $receivable = $payment->receivable()
+                ->where('company_id', $company->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedPayment = $receivable->payments()
                 ->whereKey($payment->getKey())
                 ->where('company_id', $company->getKey())
                 ->lockForUpdate()
@@ -436,7 +443,6 @@ class ReceivableService
                 'cancellation_reason' => $reason,
             ])->save();
 
-            $receivable = $lockedPayment->receivable()->firstOrFail();
             $this->recalculateValues($receivable);
             if ($receivable->attendance_id !== null) {
                 $this->recalculateAttendanceFinancials($receivable->attendance);
@@ -444,6 +450,53 @@ class ReceivableService
 
             return $lockedPayment->refresh();
         });
+    }
+
+    public function delete(Company $company, Receivable $receivable, User $user, string $reason): void
+    {
+        $reason = trim($reason);
+
+        DB::transaction(function () use ($company, $receivable, $user, $reason): void {
+            $sale = $receivable->sale_id === null ? null : $receivable->sale()
+                ->where('company_id', $company->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $locked = $this->lockReceivable($receivable);
+            $this->ensureReceivableBelongsToCompany($company, $locked);
+            Gate::forUser($user)->authorize('delete', $locked);
+
+            if ($reason === '' || mb_strlen($reason) > 1000) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Informe o motivo da exclusão com até 1000 caracteres.',
+                ]);
+            }
+
+            if ($locked->asaasCharges()->exists()) {
+                throw ValidationException::withMessages([
+                    'asaas' => 'A exclusão pelo sistema está indisponível para contas vinculadas a cobranças do Asaas.',
+                ]);
+            }
+
+            $payments = $locked->payments()->where('status', PaymentStatus::Confirmed)->orderBy('id')->get();
+            foreach ($payments as $payment) {
+                $this->cancelPayment($company, $payment, $user, $reason);
+            }
+
+            $this->cancel($company, $locked)->forceFill([
+                'cancelled_by' => $user->getKey(),
+                'cancelled_at' => now(),
+                'cancellation_reason' => $reason,
+            ])->save();
+
+            if ($sale !== null) {
+                $sale->forceFill([
+                    'paid_amount' => '0.00',
+                    'outstanding_amount' => '0.00',
+                    'status' => $sale->status === SaleStatus::Cancelled ? SaleStatus::Cancelled : SaleStatus::Completed,
+                ])->save();
+            }
+        }, attempts: 3);
     }
 
     public function cancel(Company $company, Receivable $receivable): Receivable

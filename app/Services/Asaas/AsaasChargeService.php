@@ -16,6 +16,7 @@ use App\Support\DecimalMoney;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -154,12 +155,21 @@ class AsaasChargeService
         $charge->company()->associate($company);
         $charge->client()->associate($client);
         if ($receivable !== null) {
-            $charge->receivable()->associate($receivable);
-        }
-        if ($quote !== null) {
+            DB::transaction(function () use ($company, $receivable, $amount, $charge): void {
+                $locked = Receivable::query()
+                    ->whereKey($receivable->getKey())
+                    ->where('company_id', $company->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $this->ensureReceivable($company, $locked);
+                $this->ensureAmount($amount, (string) $locked->outstanding_amount);
+                $charge->receivable()->associate($locked);
+                $charge->save();
+            });
+        } else {
             $charge->quote()->associate($quote);
+            $charge->save();
         }
-        $charge->save();
 
         try {
             $payment = $this->asaas->createPayment($setting->environment, (string) $setting->api_key, [

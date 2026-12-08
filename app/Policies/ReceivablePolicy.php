@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\CompanyPermission;
+use App\Enums\CompanyRole;
 use App\Models\Receivable;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
@@ -38,7 +39,10 @@ class ReceivablePolicy
 
     public function delete(User $user, Receivable $receivable): bool
     {
-        return false;
+        return ! $receivable->isCancelled()
+            && $this->view($user, $receivable)
+            && $this->userCanManageRecords($user, $receivable->company, CompanyRole::CompanyAdmin, CompanyRole::Manager)
+            && $this->financialPermission($user, $receivable->company, CompanyPermission::ManageReceivables);
     }
 
     public function deleteAny(User $user): bool

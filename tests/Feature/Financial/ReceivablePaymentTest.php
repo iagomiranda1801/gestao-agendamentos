@@ -8,6 +8,7 @@ use App\Enums\CompanyRole;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\ReceivableStatus;
+use App\Filament\App\Resources\Receivables\Pages\ListReceivables;
 use App\Models\Appointment;
 use App\Models\Attendance;
 use App\Models\Company;
@@ -18,6 +19,7 @@ use App\Services\Financial\AttendanceFinancialCalculator;
 use App\Services\Financial\CompanyFinancialSettingService;
 use App\Services\Financial\ReceivableService;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\Support\CreatesFinanceFixtures;
 use Tests\TestCase;
@@ -59,6 +61,34 @@ class ReceivablePaymentTest extends TestCase
         $this->assertSame('99.99', $calculator->calculateFinalAmount('100.00', '0.01'));
         $this->assertSame('97.00', $calculator->calculateNetAmount('100.00', '3.00'));
         $this->assertSame('40.00', $calculator->calculateOutstandingAmount('100.00', '60.00'));
+    }
+
+    public function test_manager_can_delete_a_paid_receivable_and_reverse_its_payment_from_the_list(): void
+    {
+        $receivable = app(ReceivableService::class)->createForAttendance(
+            $this->company, $this->createAttendance('100.00'), $this->user,
+        );
+        $payment = app(ReceivableService::class)->registerPayment(
+            $this->company,
+            $receivable,
+            new PaymentData('100.00', '0.00', PaymentMethod::Pix, now(), $this->account->getKey()),
+            $this->user,
+        );
+        $manager = $this->createCompanyUser($this->company, [], CompanyRole::Manager);
+        $this->authenticateForAppTenant($manager, $this->company);
+
+        Livewire::test(ListReceivables::class)
+            ->assertTableActionVisible('deleteReceivable', $receivable)
+            ->callTableAction('deleteReceivable', $receivable, ['reason' => 'Cobrança duplicada'])
+            ->assertHasNoActionErrors();
+
+        $receivable->refresh();
+        $this->assertSame(ReceivableStatus::Cancelled, $receivable->status);
+        $this->assertSame('0.00', $receivable->outstanding_amount);
+        $this->assertSame('Cobrança duplicada', $receivable->cancellation_reason);
+        $this->assertEquals($manager->getKey(), $receivable->cancelled_by);
+        $this->assertSame(PaymentStatus::Cancelled, $payment->fresh()->status);
+        $this->assertSame('0.00', $this->account->fresh()->getCurrentBalance());
     }
 
     public function test_calculator_distribution_respects_percentages(): void

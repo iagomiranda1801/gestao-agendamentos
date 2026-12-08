@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\CommissionType;
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Enums\PayableStatus;
 use App\Enums\PaymentMethod;
@@ -23,6 +24,7 @@ use App\Services\Financial\CompanyFinancialSettingService;
 use App\Services\Financial\PayableService;
 use App\Services\Financial\ReceivableService;
 use App\Services\Scheduling\AppointmentService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
@@ -74,6 +76,24 @@ class FinancialResourceAuthorizationTest extends TestCase
         $this->authenticateForAppTenant($employee, $this->company);
 
         Livewire::test(ListReceivables::class)->assertForbidden();
+    }
+
+    public function test_receivable_deletion_is_denied_to_staff_with_delegated_financial_permissions(): void
+    {
+        $accountant = $this->createCompanyUser($this->company, [], CompanyRole::Accountant);
+        $this->company->users()->updateExistingPivot($accountant->getKey(), [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::ViewReceivables->value, CompanyPermission::ManageReceivables->value],
+        ]);
+        $receivable = $this->createReceivableFixture();
+        $this->authenticateForAppTenant($accountant, $this->company);
+
+        Livewire::test(ListReceivables::class)
+            ->assertCanSeeTableRecords([$receivable])
+            ->assertTableActionHidden('deleteReceivable', $receivable);
+
+        $this->expectException(AuthorizationException::class);
+        app(ReceivableService::class)->delete($this->company, $receivable, $accountant, 'Cobrança duplicada');
     }
 
     public function test_manager_can_pay_open_payable_from_table(): void
