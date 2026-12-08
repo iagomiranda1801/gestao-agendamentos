@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Resources\Concerns;
 
+use App\Filament\App\Resources\Pages\EditRecord;
 use App\Models\Company;
 use App\Models\StockDocument;
 use App\Models\StockDocumentItem;
@@ -12,7 +13,6 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
-use App\Filament\App\Resources\Pages\EditRecord;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 
@@ -54,15 +54,14 @@ trait EditsStockDocument
 
     public function defaultForm(Schema $schema): Schema
     {
-        $schema = parent::defaultForm($schema);
+        $schema = parent::defaultForm($schema)
+            ->disabled(fn (): bool => ! $this->getRecord()->isDraft());
 
         /** @var StockDocument $record */
         $record = $this->getRecord();
 
         if ($record->isPosted() || $record->isReversed()) {
-            return $schema
-                ->disabled()
-                ->operation('view');
+            return $schema->operation('view');
         }
 
         return $schema;
@@ -78,6 +77,11 @@ trait EditsStockDocument
         }
 
         return parent::getFormActions();
+    }
+
+    protected function getSaveFormAction(): Action
+    {
+        return parent::getSaveFormAction()->label('Salvar rascunho');
     }
 
     protected function getHeaderActions(): array

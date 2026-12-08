@@ -7,12 +7,18 @@ use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Models\Company;
 use App\Services\Stock\StockDocumentService;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 
 class CreatePurchase extends CreateRecord
 {
     protected static string $resource = PurchaseResource::class;
+
+    protected function getCreateFormAction(): Action
+    {
+        return parent::getCreateFormAction()->label('Salvar rascunho');
+    }
 
     protected function handleRecordCreation(array $data): Model
     {
