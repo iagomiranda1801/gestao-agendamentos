@@ -8,6 +8,7 @@ use App\Enums\CompanyProfile;
 use App\Enums\SubscriptionStatus;
 use App\Models\Company;
 use App\Services\Company\CompanySubscriptionService;
+use App\Support\CompanyDateTime;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
@@ -80,8 +81,10 @@ class CompanyForm
                             ->maxLength(255),
                         TextInput::make('timezone')
                             ->label('Fuso horário')
-                            ->default('America/Sao_Paulo')
+                            ->default(CompanyDateTime::DEFAULT_TIMEZONE)
+                            ->helperText('Informe um identificador de fuso, como America/Sao_Paulo.')
                             ->required()
+                            ->rules(['timezone:all_with_bc'])
                             ->maxLength(255),
                         Toggle::make('is_active')
                             ->label('Empresa ativa')

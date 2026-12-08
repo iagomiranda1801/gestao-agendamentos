@@ -146,6 +146,21 @@ class AdminPanelAccessTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_super_admin_can_replace_an_invalid_company_timezone(): void
+    {
+        $company = $this->createCompany(['timezone' => 'BRASILIA']);
+        $this->actingAs($this->createSuperAdmin());
+
+        Livewire::test(EditCompany::class, ['record' => $company->getKey()])
+            ->call('save')
+            ->assertHasFormErrors(['timezone' => 'timezone'])
+            ->fillForm(['timezone' => 'America/Manaus'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('America/Manaus', $company->refresh()->timezone);
+    }
+
     public function test_super_admin_can_update_company_modules_from_edit_page(): void
     {
         $superAdmin = $this->createSuperAdmin();

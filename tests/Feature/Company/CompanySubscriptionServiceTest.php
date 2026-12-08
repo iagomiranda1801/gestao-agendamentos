@@ -103,10 +103,11 @@ class CompanySubscriptionServiceTest extends TestCase
         $this->assertFalse(app(CompanyModuleService::class)->isAccessAllowed($company));
     }
 
-    public function test_expired_paid_company_is_redirected_to_subscription_page(): void
+    public function test_expired_paid_company_with_legacy_timezone_can_reach_subscription_page(): void
     {
         $company = $this->createCompany([
             'enabled_modules' => [CompanyModule::Sales->value],
+            'timezone' => 'BRASILIA',
             'subscription_status' => SubscriptionStatus::Active,
             'billing_interval' => BillingInterval::Monthly,
             'current_period_end' => now()->subDays(4),

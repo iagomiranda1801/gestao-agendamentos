@@ -5,12 +5,22 @@ namespace App\Support;
 use App\Models\Company;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Carbon\CarbonTimeZone;
+use Carbon\Exceptions\InvalidTimeZoneException;
 
 class CompanyDateTime
 {
+    public const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
+
     public static function timezone(Company $company): string
     {
-        return filled($company->timezone) ? $company->timezone : 'America/Sao_Paulo';
+        $timezone = trim((string) $company->timezone);
+
+        try {
+            return CarbonTimeZone::instance($timezone === '' ? null : $timezone)?->getName() ?? self::DEFAULT_TIMEZONE;
+        } catch (InvalidTimeZoneException) {
+            return self::DEFAULT_TIMEZONE;
+        }
     }
 
     public static function nowLocal(Company $company): CarbonImmutable

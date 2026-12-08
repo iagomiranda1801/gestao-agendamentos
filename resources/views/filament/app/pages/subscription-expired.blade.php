@@ -2,7 +2,6 @@
     $intervalDisplay = filled($intervalLabel) ? $intervalLabel : 'Não definido';
     $priceDisplay = ($quotedPrice ?? '—') === '—' ? 'Não definido' : $quotedPrice;
     $periodDisplay = $periodEnd ?: 'Sem vencimento';
-    $timezone = $company->timezone ?: 'America/Sao_Paulo';
     $badgeClass = fn (string $color): string => 'agendaqui-billing-badge agendaqui-billing-badge--'.$color;
 @endphp
 

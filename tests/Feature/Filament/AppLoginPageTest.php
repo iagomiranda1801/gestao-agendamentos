@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Enums\CompanyProfile;
 use App\Filament\App\Pages\Auth\Login;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -75,6 +77,32 @@ class AppLoginPageTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_product_store_user_can_open_dashboard_with_legacy_brasilia_timezone(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-05 02:30:00', 'UTC'));
+        $company = $this->createCompany([
+            'business_profile' => CompanyProfile::Store,
+            'enabled_modules' => [],
+            'timezone' => 'BRASILIA',
+        ]);
+        $user = $this->createCompanyUser($company, ['password' => 'password']);
+        $dashboardUrl = '/app/empresa/'.$company->slug;
+
+        Livewire::test(Login::class)
+            ->fillForm([
+                'email' => $user->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertRedirect($dashboardUrl);
+
+        $this->assertAuthenticatedAs($user);
+        $this->get($dashboardUrl)
+            ->assertOk()
+            ->assertSee('Hoje, 04/12/2026')
+            ->assertSee('Vendas PDV');
     }
 
     public function test_invalid_login_shows_validation_error(): void

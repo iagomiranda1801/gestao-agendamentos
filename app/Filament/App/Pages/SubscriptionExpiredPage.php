@@ -9,6 +9,7 @@ use App\Models\PlatformInvoice;
 use App\Models\User;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Company\CompanySubscriptionService;
+use App\Support\CompanyDateTime;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -103,6 +104,7 @@ class SubscriptionExpiredPage extends Page
             : collect();
         $accessAllowed = $modules->isAccessAllowed($tenant);
         $billingDaysRemaining = $subscriptions->billingDaysRemaining($tenant);
+        $timezone = CompanyDateTime::timezone($tenant);
         [$statusTone, $statusLabel, $statusHint] = $this->statusPresentation(
             $tenant,
             $accessAllowed,
@@ -120,7 +122,8 @@ class SubscriptionExpiredPage extends Page
             'intervalLabel' => $tenant->billing_interval?->label(),
             'quotedPrice' => $subscriptions->formatReais($tenant->quoted_price_cents
                 ?? (\App\Support\LaunchPlans::isLaunchPlan($tenant->subscription_plan) ? $subscriptions->quoteForCompany($tenant) : null)),
-            'periodEnd' => $tenant->current_period_end?->timezone($tenant->timezone ?: 'America/Sao_Paulo')->format('d/m/Y'),
+            'periodEnd' => $tenant->current_period_end?->timezone($timezone)->format('d/m/Y'),
+            'timezone' => $timezone,
             'outstanding' => $outstanding,
             'invoices' => $invoices,
             'pixInstructions' => (string) config('subscriptions.pix_instructions'),

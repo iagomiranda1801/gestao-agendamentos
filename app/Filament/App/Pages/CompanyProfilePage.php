@@ -211,7 +211,9 @@ class CompanyProfilePage extends Page
                             ->disabled(fn (): bool => ! $this->canEditCompany()),
                         TextInput::make('timezone')
                             ->label('Fuso horário')
+                            ->helperText('Informe um identificador de fuso, como America/Sao_Paulo.')
                             ->required()
+                            ->rules(['timezone:all_with_bc'])
                             ->maxLength(255)
                             ->disabled(fn (): bool => ! $this->canEditCompany()),
                     ])

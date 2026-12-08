@@ -8,6 +8,7 @@ use App\Enums\CompanyProfile;
 use App\Filament\App\Pages\Dashboard;
 use App\Services\Company\CompanyProvisioningService;
 use App\Services\Company\CompanySubscriptionService;
+use App\Support\CompanyDateTime;
 use App\Support\Segment;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +28,8 @@ class CompanySignupWizard extends Component
 
     public const STEP_REVIEW = 'review';
 
+    protected const TIMEZONE_RULES = ['required', 'string', 'max:255', 'timezone:all_with_bc'];
+
     public string $step = self::STEP_COMPANY;
 
     public string $companyName = '';
@@ -37,7 +40,7 @@ class CompanySignupWizard extends Component
 
     public ?string $companyPhone = null;
 
-    public string $timezone = 'America/Sao_Paulo';
+    public string $timezone = CompanyDateTime::DEFAULT_TIMEZONE;
 
     public string $businessProfile = CompanyProfile::Professional->value;
 
@@ -93,7 +96,7 @@ class CompanySignupWizard extends Component
             'companySlug' => ['required', 'string', 'max:255', 'alpha_dash', 'unique:companies,slug'],
             'companyEmail' => ['nullable', 'email', 'max:255'],
             'companyPhone' => ['nullable', 'string', 'max:255'],
-            'timezone' => ['required', 'string', 'max:255'],
+            'timezone' => self::TIMEZONE_RULES,
         ]);
 
         $this->step = self::STEP_MODULES;
@@ -133,6 +136,7 @@ class CompanySignupWizard extends Component
         }
 
         $this->goToReviewStep();
+        $this->validate(['timezone' => self::TIMEZONE_RULES]);
 
         $this->businessProfile = $this->segmentProfile() ?? $this->businessProfile;
 
