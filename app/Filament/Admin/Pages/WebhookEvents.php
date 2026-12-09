@@ -28,12 +28,26 @@ class WebhookEvents extends Page
 
     protected function getViewData(): array
     {
-        return [
-            'events' => Schema::hasTable('evolution_webhook_events')
-                ? EvolutionWebhookEvent::query()->latest()->limit(100)->get()
-                : collect(),
-            'hasTable' => Schema::hasTable('evolution_webhook_events'),
-        ];
+        $hasTable = Schema::hasTable('evolution_webhook_events');
+        $events = collect();
+
+        if ($hasTable) {
+            // Keep the webhook payloads out of the database sort.
+            $eventIds = EvolutionWebhookEvent::query()
+                ->latest()
+                ->orderByDesc('id')
+                ->limit(100)
+                ->pluck('id');
+
+            $eventsById = EvolutionWebhookEvent::query()
+                ->whereKey($eventIds->all())
+                ->get()
+                ->keyBy('id');
+
+            $events = $eventIds->map(fn (int $id) => $eventsById->get($id))->filter();
+        }
+
+        return compact('events', 'hasTable');
     }
 
     public function direction(EvolutionWebhookEvent $event): string
