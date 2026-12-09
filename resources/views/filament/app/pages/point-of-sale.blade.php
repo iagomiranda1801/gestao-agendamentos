@@ -167,7 +167,29 @@
                     </div>
 
                     @if ($catalog->hasPages())
-                        {{ $catalog->links(data: ['scrollTo' => '#pos-catalog']) }}
+                        <nav aria-label="Paginação do catálogo" class="flex justify-center py-1">
+                            <div class="inline-flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-gray-950/10 dark:bg-gray-900 dark:ring-white/10">
+                                <x-filament::icon-button
+                                    :icon="Heroicon::OutlinedChevronLeft"
+                                    color="gray"
+                                    label="Página anterior"
+                                    :disabled="$catalog->onFirstPage()"
+                                    wire:click="previousPage('catalogPage')"
+                                    x-on:click="document.getElementById('pos-catalog')?.scrollIntoView({ block: 'start' })"
+                                />
+                                <span aria-live="polite" class="min-w-20 px-2 text-center text-sm font-medium tabular-nums text-gray-700 dark:text-gray-200">
+                                    Página {{ $catalog->currentPage() }}
+                                </span>
+                                <x-filament::icon-button
+                                    :icon="Heroicon::OutlinedChevronRight"
+                                    color="gray"
+                                    label="Próxima página"
+                                    :disabled="! $catalog->hasMorePages()"
+                                    wire:click="nextPage('catalogPage')"
+                                    x-on:click="document.getElementById('pos-catalog')?.scrollIntoView({ block: 'start' })"
+                                />
+                            </div>
+                        </nav>
                     @endif
                 </section>
             @endif

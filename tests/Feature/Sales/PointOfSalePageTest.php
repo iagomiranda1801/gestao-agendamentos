@@ -237,12 +237,22 @@ class PointOfSalePageTest extends TestCase
         Livewire::test(PointOfSalePage::class)
             ->assertSee('Acessório')
             ->assertDontSee('Z Shampoo')
+            ->assertSee('Página 1')
+            ->assertSeeHtml('aria-label="Página anterior"')
+            ->assertSeeHtml('aria-label="Próxima página"')
+            ->assertDontSee('pagination.previous')
+            ->assertDontSee('pagination.next')
             ->call('nextPage', 'catalogPage')
             ->assertSee('Z Shampoo')
             ->assertDontSee('Acessório')
+            ->assertSee('Página 2')
+            ->call('previousPage', 'catalogPage')
+            ->assertSee('Página 1')
+            ->call('nextPage', 'catalogPage')
             ->set('search', 'Acessório')
             ->assertSee('Acessório')
-            ->assertDontSee('Z Shampoo');
+            ->assertDontSee('Z Shampoo')
+            ->assertDontSeeHtml('aria-label="Paginação do catálogo"');
     }
 
     public function test_cart_totals_match_checkout_with_fractional_quantities_services_and_custom_items(): void
