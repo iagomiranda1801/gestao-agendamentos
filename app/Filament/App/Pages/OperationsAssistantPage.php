@@ -46,7 +46,7 @@ class OperationsAssistantPage extends Page
 
         return $company instanceof Company
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
-            && static::allowedActions() !== [];
+            && (static::allowedActions() !== [] || PointOfSalePage::canGuideSale());
     }
 
     public function mount(): void
@@ -88,6 +88,18 @@ class OperationsAssistantPage extends Page
             'requestText' => ['required', 'string', 'max:2500'],
         ], attributes: ['requestText' => 'pedido']);
 
+        if ($this->selectedAction === null && $this->requestsSaleGuide($validated['requestText'])) {
+            if (PointOfSalePage::canGuideSale()) {
+                $this->redirect(PointOfSalePage::saleGuideUrl());
+            } else {
+                $this->addError('requestText', 'O guia de venda está disponível para usuários com acesso ao PDV.');
+            }
+
+            return;
+        }
+
+        abort_unless($allowed !== [], 403);
+
         if (! $this->configured) {
             $this->addError('requestText', 'Configure o provedor, o modelo e a chave de IA da empresa para preparar formulários.');
 
@@ -126,6 +138,15 @@ class OperationsAssistantPage extends Page
         session()->put('assistant_drafts', array_slice($drafts, -10, preserve_keys: true));
 
         $this->redirect($action->resource()::getUrl('create', ['assistant' => $token]));
+    }
+
+    private function requestsSaleGuide(string $request): bool
+    {
+        $text = Str::lower(Str::ascii($request));
+
+        return preg_match('/\b(?:pdv|ponto de venda)\b/', $text) === 1
+            && preg_match('/\b(?:como|ensin\w*|gui[ae]\w*|aprend\w*|tutorial|passo a passo)\b/', $text) === 1
+            && preg_match('/\b(?:vendas?|vend[ea]r?|us[ae]r?|mexe[r]?)\b/', $text) === 1;
     }
 
     private function company(): Company

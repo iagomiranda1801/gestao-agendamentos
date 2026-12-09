@@ -10,6 +10,7 @@
     $products = $catalogTab === 'products';
     $canDiscount = \App\Support\CurrentCompanyAccess::allows(\App\Enums\CompanyPermission::ApplySaleDiscount);
     $cartInput = 'block w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-950 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 dark:border-gray-700 dark:bg-gray-900 dark:text-white';
+    $guideStep = $this->saleGuideStep;
 @endphp
 
 <x-filament-panels::page>
@@ -17,11 +18,34 @@
         x-data
         x-on:pos-focus-search.window="$nextTick(() => document.getElementById('pos-search')?.focus())"
         x-on:pos-focus-payment.window="$nextTick(() => document.getElementById('pos-payment-heading')?.focus())"
+        x-on:pos-guide-closed.window="
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('guia')) {
+                url.searchParams.delete('guia');
+                window.history.replaceState(window.history.state, '', url);
+            }
+        "
+        data-pos-guide-step="{{ $guideStep }}"
         @class([
             'grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,38%)] 2xl:gap-7',
             'pb-20 lg:pb-0' => ! $paymentOpen && $rows !== [],
         ])
     >
+        @if ($guideStep !== null)
+            @include('filament.app.pages.partials.point-of-sale-guide', ['step' => $guideStep])
+        @elseif ($this::canGuideSale())
+            <div class="flex justify-end lg:col-span-2">
+                <x-filament::button
+                    type="button"
+                    size="sm"
+                    color="gray"
+                    outlined
+                    :icon="Heroicon::OutlinedAcademicCap"
+                    wire:click="startSaleGuide"
+                >Me guie na tela</x-filament::button>
+            </div>
+        @endif
+
         <section id="pos-workspace" class="min-w-0" aria-label="{{ $paymentOpen ? 'Pagamento' : 'Catálogo' }}">
             @if ($paymentOpen)
                 <section class="space-y-5 rounded-2xl bg-white p-4 ring-1 ring-gray-950/5 sm:p-6 dark:bg-gray-900 dark:ring-white/10">
@@ -33,14 +57,18 @@
                     </div>
 
                     <form id="point-of-sale-form" wire:submit="save" class="space-y-5">
-                        {{ $this->paymentForm }}
+                        <div wire:key="pos-payment-fields-{{ $saleGuideActive ? 'guided' : 'standard' }}">
+                            {{ $this->paymentForm }}
+                        </div>
 
                         @error('payments')
                             <p role="alert" class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>
                         @enderror
 
                         <x-filament::button
+                            id="pos-finalize-sale"
                             type="submit"
+                            data-pos-guide-target="confirm"
                             :icon="Heroicon::OutlinedCheckCircle"
                             :disabled="$rows === []"
                             wire:loading.attr="disabled"
@@ -89,6 +117,7 @@
                             <x-filament::input
                                 type="search"
                                 id="pos-search"
+                                data-pos-guide-target="items"
                                 wire:model.live.debounce.250ms="search"
                                 wire:keydown.enter.prevent="scanProduct($event.target.value)"
                                 :placeholder="$products ? 'Buscar por nome, SKU ou código de barras' : 'Buscar serviço por nome'"
@@ -195,7 +224,15 @@
             @endif
         </section>
 
-        <aside id="pos-cart" class="min-w-0 scroll-mt-20 lg:sticky lg:top-20" aria-labelledby="pos-cart-heading">
+        <aside
+            id="pos-cart"
+            @class([
+                'min-w-0 scroll-mt-20 lg:sticky',
+                'lg:top-20' => $guideStep === null,
+                'lg:top-48' => $guideStep !== null,
+            ])
+            aria-labelledby="pos-cart-heading"
+        >
             <section class="divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:divide-gray-800 dark:bg-gray-900 dark:ring-white/10">
                 <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
                     <div class="flex items-center gap-2.5">
@@ -314,6 +351,7 @@
                     @unless ($paymentOpen)
                         <x-filament::button
                             type="button"
+                            data-pos-guide-target="review"
                             :icon="Heroicon::OutlinedArrowRight"
                             :color="$rows === [] ? 'gray' : 'primary'"
                             :disabled="$rows === []"

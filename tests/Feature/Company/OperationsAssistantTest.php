@@ -3,9 +3,11 @@
 namespace Tests\Feature\Company;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\CompanyProfile;
 use App\Filament\Admin\Resources\Companies\Pages\EditCompany;
 use App\Filament\App\Pages\OperationsAssistantPage;
+use App\Filament\App\Pages\PointOfSalePage;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Products\Pages\CreateProduct;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
@@ -31,6 +33,45 @@ class OperationsAssistantTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         Http::preventStrayRequests();
+    }
+
+    public function test_cashier_can_open_the_sale_guide_from_the_assistant_without_ai_credentials(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'ai_assistant']]);
+        $cashier = $this->createCompanyUser($company);
+        $company->users()->updateExistingPivot($cashier->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::SellAtPos->value],
+        ]);
+        $this->authenticateForAppTenant($cashier, $company);
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertSee('Me guie na tela')
+            ->assertSee('Aprender a vender no PDV')
+            ->assertSeeHtml('href="'.PointOfSalePage::saleGuideUrl().'"')
+            ->assertDontSee('Cadastrar cliente');
+    }
+
+    public function test_free_text_opens_the_sale_guide_only_when_the_user_can_sell_at_pos(): void
+    {
+        $company = $this->companyWithAssistant(['scheduling', 'sales']);
+        $user = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($user, $company);
+        Http::fake();
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->set('requestText', 'Me ensina a fazer uma venda no PDV')
+            ->call('prepare')
+            ->assertRedirect(PointOfSalePage::saleGuideUrl());
+
+        $company->update(['enabled_modules' => ['scheduling', 'ai_assistant']]);
+        $this->authenticateForAppTenant($user, $company->fresh());
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertDontSee('Aprender a vender no PDV')
+            ->set('requestText', 'Como faço uma venda no ponto de venda?')
+            ->call('prepare')
+            ->assertSee('O guia de venda está disponível para usuários com acesso ao PDV.');
+        Http::assertNothingSent();
     }
 
     public function test_platform_admin_can_release_the_module_for_a_single_company(): void

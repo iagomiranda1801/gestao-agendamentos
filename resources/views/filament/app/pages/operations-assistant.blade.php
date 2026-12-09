@@ -2,9 +2,26 @@
     @php
         $actions = $this::allowedActions();
         $selected = collect($actions)->first(fn ($action) => $action->value === $selectedAction);
-        $placeholder = $selected?->example() ?? $actions[0]->example();
+        $canGuideSale = \App\Filament\App\Pages\PointOfSalePage::canGuideSale();
+        $placeholder = $selected?->example() ?? ($canGuideSale
+            ? 'Me ensina a fazer uma venda no PDV.'
+            : ($actions[0] ?? null)?->example());
     @endphp
 
+    @if ($canGuideSale)
+        <x-filament::section heading="Me guie na tela">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-sm text-gray-600 dark:text-gray-300">Acompanhe cada etapa enquanto faz a venda no PDV.</p>
+                <x-filament::button
+                    tag="a"
+                    :href="\App\Filament\App\Pages\PointOfSalePage::saleGuideUrl()"
+                    :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                >Aprender a vender no PDV</x-filament::button>
+            </div>
+        </x-filament::section>
+    @endif
+
+    @if ($actions !== [])
     <x-filament::section
         heading="O que você quer fazer?"
         description="Escreva seu pedido e confira o formulário preenchido antes de salvar."
@@ -81,4 +98,5 @@
             </div>
         @endif
     </x-filament::section>
+    @endif
 </x-filament-panels::page>

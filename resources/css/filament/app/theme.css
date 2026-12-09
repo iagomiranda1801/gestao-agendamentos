@@ -5,6 +5,19 @@
 @source '../../../../resources/views/filament/app/**/*';
 @source '../../../../resources/views/components/agendaqui/**/*';
 
+[data-pos-guide-step="items"] [data-pos-guide-target="items"],
+[data-pos-guide-step="review"] [data-pos-guide-target="review"],
+[data-pos-guide-step="payment"] [data-pos-guide-target="payment"],
+[data-pos-guide-step="confirm"] [data-pos-guide-target="confirm"] {
+    outline: 2px solid var(--primary-500);
+    outline-offset: 3px;
+    border-radius: 0.5rem;
+}
+
+[data-pos-guide-step]:not([data-pos-guide-step=""]) :is(#pos-search, #pos-cart, #pos-payment-heading, #pos-finalize-sale) {
+    scroll-margin-top: 15rem;
+}
+
 .tattoo-chat-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 19rem;

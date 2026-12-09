@@ -19,6 +19,7 @@ use App\Models\FinancialAccount;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Service;
+use App\Services\Company\CompanyModuleService;
 use App\Services\Sales\SaleService;
 use App\Support\CurrentCompanyAccess;
 use BackedEnum;
@@ -53,6 +54,8 @@ class PointOfSalePage extends Page
     use RequiresCompanyPermission;
     use WithPagination;
 
+    private const SALE_GUIDE = 'venda-pdv';
+
     protected static ?string $slug = 'pdv';
 
     protected static ?string $navigationLabel = 'PDV';
@@ -80,6 +83,12 @@ class PointOfSalePage extends Page
     #[Locked]
     public string $saleReference;
 
+    #[Locked]
+    public bool $saleGuideActive = false;
+
+    #[Locked]
+    public ?int $guidedSaleId = null;
+
     protected static function requiredPermission(): CompanyPermission
     {
         return CompanyPermission::SellAtPos;
@@ -95,15 +104,82 @@ class PointOfSalePage extends Page
         return static::tenantHasRequiredModule() && CurrentCompanyAccess::allows(CompanyPermission::SellAtPos);
     }
 
+    public static function canGuideSale(): bool
+    {
+        $company = Filament::getTenant();
+
+        return $company instanceof Company
+            && static::canAccess()
+            && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant);
+    }
+
+    public static function saleGuideUrl(): string
+    {
+        return static::getUrl(['guia' => self::SALE_GUIDE]);
+    }
+
     public function mount(): void
     {
         $this->company();
         $this->fillDefaultForm();
+        $this->saleGuideActive = request()->query('guia') === self::SALE_GUIDE && static::canGuideSale();
     }
 
     public function hydrate(): void
     {
         $this->company();
+        if ($this->saleGuideActive && ! static::canGuideSale()) {
+            $this->closeSaleGuide();
+        }
+    }
+
+    public function startSaleGuide(): void
+    {
+        abort_unless(static::canGuideSale(), 403);
+
+        $this->saleGuideActive = true;
+        $this->guidedSaleId = null;
+    }
+
+    public function closeSaleGuide(): void
+    {
+        $this->saleGuideActive = false;
+        $this->guidedSaleId = null;
+        $this->dispatch('pos-guide-closed');
+    }
+
+    #[Computed]
+    public function saleGuideStep(): ?string
+    {
+        if (! $this->saleGuideActive) {
+            return null;
+        }
+        if ($this->guidedSaleId !== null) {
+            return 'complete';
+        }
+        if ($this->cart['rows'] === []) {
+            return 'items';
+        }
+        if (! $this->paymentOpen) {
+            return 'review';
+        }
+
+        $payments = $this->data['payments'] ?? [];
+        if (! is_array($payments) || $payments === []) {
+            return 'payment';
+        }
+        foreach ($payments as $payment) {
+            if (! is_array($payment)
+                || bccomp(PointOfSaleCart::decimal($payment['amount'] ?? null, 2), '0', 2) <= 0
+                || ! is_string($payment['method'] ?? null)
+                || PaymentMethod::tryFrom($payment['method']) === null
+                || ! filled($payment['financial_account_id'] ?? null)
+                || ! filled($payment['paid_at'] ?? null)) {
+                return 'payment';
+            }
+        }
+
+        return 'confirm';
     }
 
     public function updatedSearch(): void
@@ -374,6 +450,10 @@ class PointOfSalePage extends Page
             ->title("Venda #{$sale->getKey()} finalizada")
             ->send();
 
+        if ($this->saleGuideActive) {
+            $this->guidedSaleId = (int) $sale->getKey();
+        }
+
         $this->fillDefaultForm();
         $this->paymentOpen = false;
         $this->selectCatalog('products');
@@ -414,15 +494,22 @@ class PointOfSalePage extends Page
             Repeater::make('payments')
                 ->label('Pagamentos')
                 ->schema([
-                    TextInput::make('amount')->label('Valor')->numeric()->prefix('R$')->step(0.01)->minValue(0.01)->required(),
+                    TextInput::make('amount')->label('Valor')->numeric()->prefix('R$')->step(0.01)->minValue(0.01)->required()
+                        ->live(onBlur: true, condition: fn (): bool => $this->saleGuideActive)
+                        ->extraFieldWrapperAttributes(['data-pos-guide-target' => 'payment']),
                     TextInput::make('fee_amount')->label('Taxa')->numeric()->prefix('R$')->step(0.01)->minValue(0)->default('0.00'),
                     Select::make('method')->label('Forma')->options(PaymentMethod::options())
-                        ->default(PaymentMethod::Pix->value)->required()->native(false),
+                        ->default(PaymentMethod::Pix->value)->required()->native(false)
+                        ->live(condition: fn (): bool => $this->saleGuideActive)
+                        ->extraFieldWrapperAttributes(['data-pos-guide-target' => 'payment']),
                     Select::make('financial_account_id')->label('Conta')
                         ->options(fn (): array => FinancialAccount::query()->whereBelongsTo($this->company())
                             ->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
-                        ->searchable()->required()->native(false),
-                    DateTimePicker::make('paid_at')->label('Pago em')->default(now())->required()->native(false),
+                        ->searchable()->required()->native(false)
+                        ->live(condition: fn (): bool => $this->saleGuideActive)
+                        ->extraFieldWrapperAttributes(['data-pos-guide-target' => 'payment']),
+                    DateTimePicker::make('paid_at')->label('Pago em')->default(now())->required()->native(false)
+                        ->live(condition: fn (): bool => $this->saleGuideActive),
                     Textarea::make('notes')->label('Obs.')->rows(2),
                 ])
                 ->columns(['default' => 1, 'sm' => 2, 'xl' => 3])

@@ -22,6 +22,78 @@ class PointOfSalePageTest extends TestCase
 {
     use CreatesFinanceFixtures;
 
+    public function test_sale_guide_advances_through_the_real_sale_and_finishes_after_a_successful_save(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'finance', 'ai_assistant']]);
+        $account = $this->createFinancialAccount($company);
+        $product = Product::factory()->forCompany($company)->sellable()->create([
+            'sale_price' => '39.90',
+            'tracks_stock' => false,
+        ]);
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+
+        $page = Livewire::withQueryParams(['guia' => 'venda-pdv'])
+            ->test(PointOfSalePage::class)
+            ->assertSee('Passo 1 de 4')
+            ->assertSee('Adicione um item')
+            ->call('addProduct', $product->id)
+            ->assertSee('Passo 2 de 4')
+            ->call('openPayment')
+            ->assertSee('Passo 3 de 4')
+            ->call('returnToCatalog')
+            ->assertSee('Passo 2 de 4')
+            ->call('openPayment');
+
+        $payment = array_key_first($page->get('data.payments'));
+        $page->set("data.payments.{$payment}.amount", '50.00')
+            ->assertSee('Passo 3 de 4')
+            ->set("data.payments.{$payment}.financial_account_id", $account->id)
+            ->assertSee('Passo 4 de 4')
+            ->call('save')
+            ->assertHasErrors('payments')
+            ->assertSet('guidedSaleId', null);
+        $this->assertDatabaseEmpty('sales');
+
+        $page->set("data.payments.{$payment}.amount", '39.90')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSee('Guia concluído')
+            ->assertSet('data.items', []);
+
+        $sale = Sale::query()->sole();
+        $page->assertSet('guidedSaleId', $sale->id)
+            ->call('closeSaleGuide')
+            ->assertDontSee('Guia concluído');
+        $this->assertSame('39.90', $sale->paid_amount);
+    }
+
+    public function test_starting_or_closing_the_guide_preserves_an_existing_cart_and_requires_the_module(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'ai_assistant']]);
+        $product = Product::factory()->forCompany($company)->sellable()->create(['tracks_stock' => false]);
+        $user = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($user, $company);
+
+        $page = Livewire::test(PointOfSalePage::class)
+            ->assertDontSee('Passo 1 de 4')
+            ->call('addProduct', $product->id);
+        $items = $page->get('data.items');
+        $page->call('startSaleGuide')
+            ->assertSee('Passo 2 de 4')
+            ->call('closeSaleGuide')
+            ->assertSet('data.items', $items)
+            ->assertDontSee('Passo 2 de 4');
+
+        $company->update(['enabled_modules' => ['sales']]);
+        $this->authenticateForAppTenant($user, $company->fresh());
+        Livewire::withQueryParams(['guia' => 'venda-pdv'])
+            ->test(PointOfSalePage::class)
+            ->assertSet('saleGuideActive', false)
+            ->assertDontSee('Me guie na tela')
+            ->call('startSaleGuide')
+            ->assertForbidden();
+    }
+
     public function test_admin_can_access_point_of_sale_page_when_sales_module_is_enabled(): void
     {
         $company = $this->createCompany([
