@@ -107,11 +107,16 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $definition = $session['definition'] ?? app(BeautyFlowService::class)->published($company);
         $smallTalk = $this->isGreeting($normalized) || $this->isSmallTalk($normalized) || (bool) preg_match('/^alo+[!?. ]*$/', $normalized);
         $showMenu = $current === null && ($normalized === 'menu' || ($smallTalk && empty($session['menu'])));
-        $reply = function (?string $body, array $state = []) use ($company, $instance, $conversation, $phone, $messageId, $sessionKey, $definition, $session, $paused): false {
+        $reply = function (?string $body, array $state = [], ?string $skipReason = null) use ($company, $instance, $conversation, $phone, $messageId, $sessionKey, $definition, $session, $paused): false {
             Cache::put(self::processedKey($company, $messageId), true, now()->addDay());
             if (! $paused && $body !== null) {
                 Cache::put($sessionKey, array_replace($session, ['definition' => $definition], $state), now()->addMinutes(30));
-                $this->sendTemporaryReply($company, $instance, $conversation, $phone, $body);
+                $this->sendTemporaryReply($company, $instance, $conversation, $phone, $messageId, $body);
+            } elseif ($paused || $skipReason !== null) {
+                Log::info('Beauty AI temporary reply skipped.', [
+                    'company_id' => $company->id, 'conversation_id' => $conversation?->id,
+                    'message_id' => $messageId, 'reason' => $paused ? 'human_takeover' : $skipReason,
+                ]);
             }
 
             return false;
@@ -142,7 +147,8 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $match = $this->mentionedServices($text, $services);
         $outside = $match->isEmpty() && $this->clearlyOutsideSalon($normalized);
         if ($outside) {
-            return $reply($current === null ? 'Por aqui eu consigo ajudar com os serviços e atendimentos do salão. 😊' : null);
+            return $reply($current === null ? 'Por aqui eu consigo ajudar com os serviços e atendimentos do salão. 😊' : null,
+                skipReason: 'outside_salon');
         }
 
         $route = $choice ?? BeautyFlowDefinition::directDestination($text);
@@ -185,7 +191,8 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
 
         if (($response['scope'] ?? null) === 'outside' && ! $confirmedRoute && ! $bookingAnswer) {
-            return $reply($current === null ? 'Por aqui eu consigo ajudar com os serviços e atendimentos do salão. 😊' : null);
+            return $reply($current === null ? 'Por aqui eu consigo ajudar com os serviços e atendimentos do salão. 😊' : null,
+                skipReason: 'outside_salon');
         }
         $inferred = ($response['scope'] ?? null) === 'salon' ? ($response['intent'] ?? null) : null;
         if (! $confirmedRoute && (! is_string($inferred) || ! isset(BeautyFlowDefinition::DESTINATIONS[$inferred]))) {
@@ -296,21 +303,30 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
     }
 
     private function sendTemporaryReply(Company $company, CompanyWhatsAppInstance $instance, ?TattooAiConversation $conversation,
-        string $phone, string $reply): void
+        string $phone, string $messageId, string $reply): void
     {
-        if (app(WhatsAppHumanTakeover::class)->isPaused($instance->instance_name, $phone)
-            || $conversation?->messages()->where('direction', 'out')->whereIn('status', ['pending', 'sending'])
-                ->where('updated_at', '>=', now()->subMinutes(2))->exists()) {
+        $paused = app(WhatsAppHumanTakeover::class)->isPaused($instance->instance_name, $phone);
+        if ($paused || $conversation?->messages()->where('direction', 'out')->whereIn('status', ['pending', 'sending'])
+            ->where('updated_at', '>=', now()->subMinutes(2))->exists()) {
+            Log::info('Beauty AI temporary reply skipped.', [
+                'company_id' => $company->id, 'conversation_id' => $conversation?->id,
+                'message_id' => $messageId, 'reason' => $paused ? 'human_takeover' : 'reply_pending',
+            ]);
+
             return;
         }
         $gate = app(WhatsAppOutboundGate::class);
         $gate->reserve($company, WhatsAppOutboundKind::BotReply);
         try {
-            Telescope::withoutRecording(fn () => $this->evolution->sendText($instance->instance_name, $phone, $reply));
+            $response = Telescope::withoutRecording(fn () => $this->evolution->sendText($instance->instance_name, $phone, $reply));
+            $this->logAcceptedReply($company, $conversation, $messageId, $response);
             $gate->recordSuccess($company);
         } catch (Throwable $exception) {
             $gate->recordFailure($company);
-            Log::warning('Beauty AI temporary reply failed.', ['company_id' => $company->id, 'error_type' => $exception::class]);
+            Log::warning('Beauty AI temporary reply failed.', [
+                'company_id' => $company->id, 'conversation_id' => $conversation?->id,
+                'message_id' => $messageId, 'error_type' => $exception::class,
+            ]);
         }
     }
 

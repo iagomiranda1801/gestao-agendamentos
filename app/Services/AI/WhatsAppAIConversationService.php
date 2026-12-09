@@ -109,6 +109,9 @@ abstract class WhatsAppAIConversationService
             $conversation->update(['last_interaction_at' => now(), 'remote_jid' => $jid]);
             if (($paused || $conversation->human_takeover) && ! $this->resumeOnCustomerRequest($conversation, $incoming)) {
                 $incoming->update(['status' => 'processed']);
+                Log::info($this->logLabel().' reply skipped for human takeover.', [
+                    'company_id' => $company->id, 'conversation_id' => $conversation->id, 'message_id' => $messageId,
+                ]);
 
                 return null;
             }
@@ -197,11 +200,13 @@ abstract class WhatsAppAIConversationService
         $company = $conversation->company;
         $gate = app(WhatsAppOutboundGate::class);
         $gate->reserve($company, WhatsAppOutboundKind::BotReply);
+        $messageId = Str::after((string) $out->provider_message_id, 'reply:');
         try {
             $instance = $conversation->instance->instance_name;
-            $typingMs > 0
+            $response = $typingMs > 0
                 ? $this->evolution->sendText($instance, $conversation->phone_normalized, (string) $out->body, $typingMs)
                 : $this->evolution->sendText($instance, $conversation->phone_normalized, (string) $out->body);
+            $this->logAcceptedReply($company, $conversation, $messageId, $response);
             $gate->recordSuccess($company);
             $out->update(['status' => 'sent']);
             $this->afterReplySent($conversation, $out);
@@ -210,12 +215,23 @@ abstract class WhatsAppAIConversationService
             $gate->recordFailure($company);
             Log::warning($this->logLabel().' reply delivery failed.', [
                 'company_id' => $company->id, 'conversation_id' => $conversation->id,
-                'message_id' => $out->provider_message_id, 'error_type' => $exception::class,
+                'message_id' => $messageId, 'error_type' => $exception::class,
             ]);
             throw $exception;
         }
 
         return 'sent';
+    }
+
+    /** @param  array<string, mixed>  $response */
+    protected function logAcceptedReply(Company $company, ?TattooAiConversation $conversation, string $messageId, array $response): void
+    {
+        Log::info($this->logLabel().' reply accepted by Evolution.', [
+            'company_id' => $company->id,
+            'conversation_id' => $conversation?->id,
+            'message_id' => $messageId,
+            'outbound_message_id' => data_get($response, 'key.id') ?? $response['messageId'] ?? null,
+        ]);
     }
 
     protected function afterReplySent(TattooAiConversation $conversation, TattooAiMessage $message): void {}

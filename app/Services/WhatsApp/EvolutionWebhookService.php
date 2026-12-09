@@ -92,9 +92,16 @@ class EvolutionWebhookService
             return;
         }
 
-        $phone = $this->extractPhone($remoteJid);
+        $phone = $this->extractPhone($remoteJid, $payload);
 
         if ($phone === '') {
+            if (str_ends_with($remoteJid, '@lid')) {
+                Log::warning('Evolution inbound LID has no phone-number alternate.', [
+                    'event_id' => $event->id,
+                    'message_id' => $event->message_id,
+                ]);
+            }
+
             return;
         }
 
@@ -289,7 +296,7 @@ class EvolutionWebhookService
             return;
         }
 
-        $phone = $this->extractPhone($remoteJid);
+        $phone = $this->extractPhone($remoteJid, $payload);
 
         if ($phone === '') {
             return;
@@ -355,8 +362,19 @@ class EvolutionWebhookService
         return is_string($name) && trim($name) !== '' ? mb_substr(trim($name), 0, 120) : null;
     }
 
-    protected function extractPhone(string $remoteJid): string
+    /** @param  array<string, mixed>  $payload */
+    protected function extractPhone(string $remoteJid, array $payload): string
     {
+        if (str_ends_with($remoteJid, '@lid')) {
+            $alternate = $this->firstString($payload, [
+                'data.key.remoteJidAlt',
+                'data.0.key.remoteJidAlt',
+                'key.remoteJidAlt',
+            ]);
+
+            return preg_match('/^(\d+)(?::\d+)?@s\.whatsapp\.net$/D', $alternate ?? '', $parts) ? $parts[1] : '';
+        }
+
         $digits = preg_replace('/\D+/', '', explode('@', $remoteJid)[0]) ?? '';
 
         return (string) $digits;

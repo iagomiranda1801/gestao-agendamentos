@@ -32,6 +32,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 use Tests\Concerns\CreatesPublicBookingFixtures;
 use Tests\Concerns\CreatesSchedulingFixtures;
@@ -485,6 +486,54 @@ class BeautyAIFlowTest extends TestCase
         $this->assertNull(BeautyInboundEnvelope::read($expired));
         BeautyInboundEnvelope::prune();
         $this->assertDatabaseCount('beauty_ai_inbound_envelopes', 0);
+    }
+
+    public function test_beauty_replies_to_the_phone_alternate_of_a_lid_and_logs_the_outbound_id(): void
+    {
+        [$company, $instance] = $this->setupBeauty(['beauty_ai_prompt' => 'Endereço do salão: Rua das Flores.']);
+        $this->fakeAi([['action' => 'info', 'details' => ['info_topic' => 'other'], 'reply' => 'Estamos na Rua das Flores.']]);
+        Log::spy();
+        config(['services.evolution.webhook_token' => 'test-token']);
+        $this->postJson('/webhooks/evolution?token=test-token', [
+            'event' => 'messages.upsert',
+            'instance' => $instance->instance_name,
+            'data' => [
+                'key' => ['id' => 'in-lid', 'remoteJid' => '123456789012345@lid',
+                    'remoteJidAlt' => $this->phone.'@s.whatsapp.net', 'fromMe' => false],
+                'message' => ['conversation' => 'Qual é o endereço do salão?'],
+            ],
+        ])->assertOk();
+
+        $conversation = TattooAiConversation::query()->sole();
+        $this->assertSame($this->phone, $conversation->phone_normalized);
+        $this->assertSame('sent', $conversation->messages()->where('direction', 'out')->sole()->status);
+        [$request, $response] = Http::recorded(fn (Request $request) => str_contains($request->url(), '/message/sendText/'))->sole();
+        $this->assertSame($this->phone, $request['number']);
+        $this->assertSame('Estamos na Rua das Flores.', $request['text']);
+        Log::shouldHaveReceived('info')->with('Beauty AI reply accepted by Evolution.', [
+            'company_id' => $company->id, 'conversation_id' => $conversation->id,
+            'message_id' => 'in-lid', 'outbound_message_id' => $response->json('key.id'),
+        ])->once();
+    }
+
+    public function test_beauty_does_not_send_to_the_digits_of_a_lid_without_a_phone_alternate(): void
+    {
+        [, $instance] = $this->setupBeauty();
+        $this->fakeAi([]);
+        config(['services.evolution.webhook_token' => 'test-token']);
+
+        $this->postJson('/webhooks/evolution?token=test-token', [
+            'event' => 'messages.upsert',
+            'instance' => $instance->instance_name,
+            'data' => [[
+                'key' => ['id' => 'in-unmapped-lid', 'remoteJid' => '123456789012345@lid',
+                    'remoteJidAlt' => '123456789012345@lid', 'fromMe' => false],
+                'message' => ['conversation' => 'Oi'],
+            ]],
+        ])->assertOk();
+
+        Http::assertNothingSent();
+        $this->assertDatabaseHas('evolution_webhook_events', ['message_id' => 'in-unmapped-lid']);
     }
 
     public function test_salon_admin_sees_ai_conversations_with_appointment_card(): void
