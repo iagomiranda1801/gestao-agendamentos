@@ -10,12 +10,14 @@ use App\Enums\SaleItemType;
 use App\Enums\SaleOrigin;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
+use App\Filament\App\Support\PointOfSaleCart;
 use App\Filament\App\Support\QuickCreateFields;
 use App\Filament\Concerns\NotifiesValidationErrors;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\Product;
+use App\Models\Sale;
 use App\Models\Service;
 use App\Services\Sales\SaleService;
 use App\Support\CurrentCompanyAccess;
@@ -24,22 +26,24 @@ use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
-use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Actions;
-use Filament\Schemas\Components\EmbeddedSchema;
-use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
+use Livewire\WithPagination;
 use UnitEnum;
 
 class PointOfSalePage extends Page
@@ -47,6 +51,7 @@ class PointOfSalePage extends Page
     use NotifiesValidationErrors;
     use RequiresCompanyModule;
     use RequiresCompanyPermission;
+    use WithPagination;
 
     protected static ?string $slug = 'pdv';
 
@@ -60,77 +65,308 @@ class PointOfSalePage extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingCart;
 
-    /**
-     * @var array<string, mixed>|null
-     */
+    protected string $view = 'filament.app.pages.point-of-sale';
+
     public ?array $data = [];
+
+    public string $search = '';
+
+    #[Locked]
+    public string $catalogTab = 'products';
+
+    #[Locked]
+    public bool $paymentOpen = false;
+
+    #[Locked]
+    public string $saleReference;
 
     protected static function requiredPermission(): CompanyPermission
     {
         return CompanyPermission::SellAtPos;
     }
 
+    protected static function requiredCompanyModule(): CompanyModule
+    {
+        return CompanyModule::Sales;
+    }
+
     public static function canAccess(): bool
     {
-        if (! static::tenantHasRequiredModule()) {
-            return false;
-        }
-
-        return CurrentCompanyAccess::allows(CompanyPermission::SellAtPos);
+        return static::tenantHasRequiredModule() && CurrentCompanyAccess::allows(CompanyPermission::SellAtPos);
     }
 
     public function mount(): void
     {
-        abort_unless(static::canAccess(), 403);
-
+        $this->company();
         $this->fillDefaultForm();
+    }
+
+    public function hydrate(): void
+    {
+        $this->company();
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->resetValidation('search');
+        $this->resetPage('catalogPage');
+    }
+
+    public function selectCatalog(string $tab): void
+    {
+        if (! in_array($tab, ['products', 'services'], true)) {
+            return;
+        }
+
+        $this->catalogTab = $tab;
+        $this->search = '';
+        $this->updatedSearch();
+    }
+
+    #[Computed]
+    public function catalog(): Paginator
+    {
+        $company = $this->company();
+        $search = trim(mb_substr($this->search, 0, 120));
+        $products = $this->catalogTab === 'products';
+        $query = $products ? $this->products($company) : $this->services($company);
+
+        if ($search !== '') {
+            $query->whereAny($products ? ['name', 'sku', 'barcode'] : ['name'], 'like', "%{$search}%");
+            if ($products) {
+                $query->orderByRaw('CASE WHEN barcode = ? OR sku = ? THEN 0 ELSE 1 END', [$search, $search]);
+            }
+        }
+
+        return $query->orderBy('name')->orderBy('id')->simplePaginate(24, pageName: 'catalogPage');
+    }
+
+    public function scanProduct(string $code): void
+    {
+        $company = $this->company();
+        $this->search = trim(mb_substr($code, 0, 120));
+        $this->updatedSearch();
+
+        if ($this->catalogTab !== 'products' || $this->search === '') {
+            return;
+        }
+
+        $matches = $this->products($company)->whereAny(['barcode', 'sku'], '=', $this->search)->limit(2)->get();
+        if ($matches->count() === 1 && $this->appendProduct($matches->first(), 'search')) {
+            $this->search = '';
+            $this->dispatch('pos-focus-search');
+        }
+    }
+
+    public function addProduct(int $id): void
+    {
+        $product = $this->products($this->company())->find($id);
+        if ($product === null) {
+            $this->addError('cart', 'Este produto não está disponível para venda.');
+
+            return;
+        }
+
+        $this->appendProduct($product, 'cart');
+    }
+
+    private function appendProduct(Product $product, string $errorField): bool
+    {
+        if ($product->tracks_stock && bccomp($product->getCurrentStockQuantity(), '0', 4) <= 0) {
+            $this->addError($errorField, 'Este produto está sem estoque.');
+
+            return false;
+        }
+
+        $this->addCatalogLine(SaleItemType::Product, $product->getKey(), (string) $product->sale_price);
+
+        return true;
+    }
+
+    public function addService(int $id): void
+    {
+        $service = $this->services($this->company())->find($id);
+        if ($service === null) {
+            $this->addError('cart', 'Este serviço não está disponível para venda.');
+
+            return;
+        }
+
+        $this->addCatalogLine(SaleItemType::Service, $service->getKey(), (string) $service->price);
+    }
+
+    private function addCatalogLine(SaleItemType $type, int $id, string $price): void
+    {
+        $field = $type->value.'_id';
+
+        foreach ($this->data['items'] ?? [] as $key => $item) {
+            if (($item['item_type'] ?? null) === $type->value
+                && (string) ($item[$field] ?? '') === (string) $id
+                && bccomp(PointOfSaleCart::decimal($item['unit_price'] ?? null, 2), $price, 2) === 0
+                && bccomp(PointOfSaleCart::decimal($item['discount_amount'] ?? null, 2), '0', 2) === 0) {
+                $this->changeQuantity((string) $key, 1);
+
+                return;
+            }
+        }
+
+        $this->appendLine(['item_type' => $type->value, $field => $id, 'unit_price' => $price]);
+    }
+
+    private function appendLine(array $item): void
+    {
+        $this->resetValidation(['cart', 'items']);
+        $this->data['items'][(string) Str::uuid()] = $item + ['quantity' => '1', 'discount_amount' => '0.00'];
+    }
+
+    public function changeQuantity(string $key, int $step): void
+    {
+        if (! in_array($step, [-1, 1], true) || ! isset($this->data['items'][$key])) {
+            return;
+        }
+
+        $quantity = bcadd(PointOfSaleCart::decimal($this->data['items'][$key]['quantity'] ?? '1', 4), (string) $step, 4);
+        if (bccomp($quantity, '0', 4) > 0) {
+            $this->data['items'][$key]['quantity'] = rtrim(rtrim($quantity, '0'), '.');
+            $this->resetValidation("items.{$key}.quantity");
+        }
+    }
+
+    public function removeItem(string $key): void
+    {
+        unset($this->data['items'][$key]);
+        $this->resetValidation();
+    }
+
+    public function updatedData(mixed $value, ?string $key = null): void
+    {
+        if ($key !== null && str_starts_with($key, 'items.')) {
+            $this->resetValidation($key);
+        }
+    }
+
+    #[Computed]
+    public function cart(): array
+    {
+        $items = $this->data['items'] ?? [];
+
+        return PointOfSaleCart::summarize(
+            $this->company(),
+            is_array($items) ? $items : [],
+            $this->data['discount_amount'] ?? '0',
+            CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount),
+        );
+    }
+
+    public function addCustomItemAction(): Action
+    {
+        return Action::make('addCustomItem')
+            ->label('Adicionar item avulso')
+            ->icon(Heroicon::OutlinedPlus)
+            ->color('gray')
+            ->outlined()
+            ->modalSubmitActionLabel('Adicionar ao carrinho')
+            ->schema([
+                TextInput::make('name')->label('Descrição')->required()->maxLength(255),
+                TextInput::make('quantity')->label('Quantidade')->numeric()->minValue(0.0001)->step(0.0001)
+                    ->rule('decimal:0,4')->default('1')->required(),
+                TextInput::make('unit_price')->label('Preço unitário')->numeric()->prefix('R$')->minValue(0)
+                    ->step(0.01)->rule('decimal:0,2')->required(),
+            ])
+            ->action(function (array $data): void {
+                $this->company();
+                $this->appendLine($data + ['item_type' => SaleItemType::Custom->value]);
+            });
+    }
+
+    public function createCatalogProductAction(): Action
+    {
+        return Action::make('createCatalogProduct')
+            ->label('Cadastrar produto')
+            ->color('gray')
+            ->link()
+            ->schema(QuickCreateFields::productForm())
+            ->action(function (array $data): void {
+                $this->company();
+                $this->addProduct(QuickCreateFields::createProduct($data));
+            });
+    }
+
+    public function createCatalogServiceAction(): Action
+    {
+        return Action::make('createCatalogService')
+            ->label('Cadastrar serviço')
+            ->color('gray')
+            ->link()
+            ->schema(QuickCreateFields::serviceForm())
+            ->action(function (array $data): void {
+                $this->company();
+                $this->addService(QuickCreateFields::createService($data));
+            });
+    }
+
+    public function openPayment(): void
+    {
+        $this->resetValidation();
+        $this->validatedItems();
+        $this->paymentOpen = true;
+        $this->dispatch('pos-focus-payment');
+    }
+
+    public function returnToCatalog(): void
+    {
+        $this->paymentOpen = false;
+        $this->dispatch('pos-focus-search');
     }
 
     public function save(): void
     {
+        $company = $this->company();
         $this->hasNotifiedValidationError = false;
+        $this->paymentOpen = true;
 
-        try {
-            /** @var Company $company */
-            $company = Filament::getTenant();
-            $state = $this->form->getState();
+        $sale = $this->completedSale($company);
 
-            $payments = collect($state['payments'] ?? [])
-                ->filter(fn (array $payment): bool => filled($payment['amount'] ?? null))
-                ->map(fn (array $payment): PaymentData => new PaymentData(
-                    amount: (string) $payment['amount'],
-                    feeAmount: (string) ($payment['fee_amount'] ?? '0.00'),
-                    method: PaymentMethod::from($payment['method']),
-                    paidAt: Carbon::parse($payment['paid_at'] ?? now()),
-                    financialAccountId: (int) $payment['financial_account_id'],
-                    notes: $payment['notes'] ?? null,
-                ))
-                ->values()
-                ->all();
+        if ($sale === null) {
+            $rowKeys = [];
+            try {
+                $items = $this->validatedItems();
+                $state = $this->form->getState();
+                $payments = collect($this->paymentForm->getState()['payments'] ?? [])
+                    ->filter(fn (array $payment): bool => filled($payment['amount'] ?? null))
+                    ->map(fn (array $payment): PaymentData => new PaymentData(
+                        amount: (string) $payment['amount'],
+                        feeAmount: (string) ($payment['fee_amount'] ?? '0.00'),
+                        method: PaymentMethod::from($payment['method']),
+                        paidAt: Carbon::parse($payment['paid_at'] ?? now()),
+                        financialAccountId: (int) $payment['financial_account_id'],
+                        notes: $payment['notes'] ?? null,
+                    ))
+                    ->values()
+                    ->all();
 
-            $sale = app(SaleService::class)->complete($company, auth()->user(), [
-                'client_id' => $state['client_id'] ?? null,
-                'origin' => SaleOrigin::Pos->value,
-                'sold_at' => $state['sold_at'] ?? now(),
-                'discount_amount' => $state['discount_amount'] ?? '0.00',
-                'notes' => $state['notes'] ?? null,
-                'items' => collect($state['items'] ?? [])
-                    ->map(fn (array $item): array => [
-                        'item_type' => $item['item_type'] ?? SaleItemType::Product->value,
-                        'product_id' => $item['product_id'] ?? null,
-                        'service_id' => $item['service_id'] ?? null,
-                        'name' => $item['name'] ?? null,
-                        'quantity' => $item['quantity'] ?? '1',
-                        'unit_price' => $item['unit_price'] ?? '0.00',
-                        'discount_amount' => $item['discount_amount'] ?? '0.00',
-                    ])
-                    ->all(),
-                'payments' => $payments,
-            ]);
-        } catch (ValidationException $exception) {
-            $this->notifyValidationException($exception);
+                $rowKeys = array_keys($items);
+                $sale = app(SaleService::class)->complete($company, auth()->user(), [
+                    'client_id' => $state['client_id'] ?? null,
+                    'origin' => SaleOrigin::Pos->value,
+                    'reference_key' => $this->saleReference,
+                    'sold_at' => $state['sold_at'] ?? now(),
+                    'discount_amount' => $state['discount_amount'] ?? '0.00',
+                    'notes' => $state['notes'] ?? null,
+                    'items' => array_values($items),
+                    'payments' => $payments,
+                ]);
+            } catch (ValidationException|UniqueConstraintViolationException $exception) {
+                $sale = $this->completedSale($company);
+                if ($sale === null) {
+                    if ($exception instanceof ValidationException) {
+                        $exception = $this->mapSaleErrors($exception, $rowKeys);
+                        $this->notifyValidationException($exception);
+                    }
 
-            throw $exception;
+                    throw $exception;
+                }
+            }
         }
 
         Notification::make()
@@ -139,349 +375,73 @@ class PointOfSalePage extends Page
             ->send();
 
         $this->fillDefaultForm();
-    }
-
-    public function defaultForm(Schema $schema): Schema
-    {
-        return $schema
-            ->statePath('data');
+        $this->paymentOpen = false;
+        $this->selectCatalog('products');
+        $this->dispatch('pos-focus-search');
     }
 
     public function form(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                Section::make('Venda')
-                    ->schema([
-                        QuickCreateFields::applyClientCreate(
-                            Select::make('client_id')
-                                ->label('Cliente')
-                                ->options(fn (): array => Client::query()
-                                    ->where('company_id', Filament::getTenant()?->getKey())
-                                    ->active()
-                                    ->orderBy('name')
-                                    ->pluck('name', 'id')
-                                    ->all())
-                                ->searchable()
-                                ->native(false),
-                        ),
-                        DateTimePicker::make('sold_at')
-                            ->label('Data da venda')
-                            ->default(now())
-                            ->required()
-                            ->native(false),
-                        TextInput::make('discount_amount')
-                            ->disabled(fn (): bool => ! CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount))
-                            ->label('Desconto geral')
-                            ->numeric()
-                            ->prefix('R$')
-                            ->step(0.01)
-                            ->minValue(0)
-                            ->default('0.00')
-                            ->live(onBlur: true),
-                    ])
-                    ->columns(3),
-                Section::make('Itens')
-                    ->schema([
-                        Repeater::make('items')
-                            ->label('Itens')
-                            ->schema([
-                                Select::make('item_type')
-                                    ->label('Tipo')
-                                    ->options(self::itemTypeOptions())
-                                    ->default(SaleItemType::Product->value)
-                                    ->required()
-                                    ->live()
-                                    ->afterStateUpdated(function (Set $set): void {
-                                        $set('product_id', null);
-                                        $set('service_id', null);
-                                        $set('name', null);
-                                        $set('unit_price', '0.00');
-                                    })
-                                    ->native(false),
-                                QuickCreateFields::applyProductCreate(
-                                    Select::make('product_id')
-                                        ->label('Produto')
-                                        ->options(fn (): array => self::productOptions())
-                                        ->searchable()
-                                        ->required(fn (Get $get): bool => $get('item_type') === SaleItemType::Product->value)
-                                        ->visible(fn (Get $get): bool => $get('item_type') === SaleItemType::Product->value)
-                                        ->live()
-                                        ->afterStateUpdated(function (?int $state, Set $set): void {
-                                            if ($state === null) {
-                                                return;
-                                            }
-
-                                            $product = Product::query()
-                                                ->where('company_id', Filament::getTenant()?->getKey())
-                                                ->find($state);
-
-                                            if ($product !== null) {
-                                                $set('unit_price', (string) $product->sale_price);
-                                            }
-                                        })
-                                        ->native(false),
-                                    fillUnitPrice: true,
-                                ),
-                                QuickCreateFields::applyServiceCreate(
-                                    Select::make('service_id')
-                                        ->label('Serviço')
-                                        ->options(fn (): array => self::serviceOptions())
-                                        ->searchable()
-                                        ->required(fn (Get $get): bool => $get('item_type') === SaleItemType::Service->value)
-                                        ->visible(fn (Get $get): bool => $get('item_type') === SaleItemType::Service->value)
-                                        ->live()
-                                        ->afterStateUpdated(function (?int $state, Set $set): void {
-                                            if ($state === null) {
-                                                return;
-                                            }
-
-                                            $service = Service::query()
-                                                ->where('company_id', Filament::getTenant()?->getKey())
-                                                ->find($state);
-
-                                            if ($service !== null) {
-                                                $set('unit_price', (string) $service->price);
-                                            }
-                                        })
-                                        ->native(false),
-                                    fillUnitPrice: true,
-                                ),
-                                TextInput::make('name')
-                                    ->label('Descrição')
-                                    ->required(fn (Get $get): bool => $get('item_type') === SaleItemType::Custom->value)
-                                    ->visible(fn (Get $get): bool => $get('item_type') === SaleItemType::Custom->value)
-                                    ->maxLength(255),
-                                TextInput::make('quantity')
-                                    ->label('Qtd.')
-                                    ->numeric()
-                                    ->step(0.0001)
-                                    ->minValue(0.0001)
-                                    ->default('1')
-                                    ->required()
-                                    ->live(onBlur: true),
-                                TextInput::make('unit_price')
-                                    ->label('Preço')
-                                    ->numeric()
-                                    ->prefix('R$')
-                                    ->step(0.01)
-                                    ->minValue(0)
-                                    ->default('0.00')
-                                    ->required()
-                                    ->live(onBlur: true),
-                                TextInput::make('discount_amount')
-                                    ->disabled(fn (): bool => ! CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount))
-                                    ->label('Desc.')
-                                    ->numeric()
-                                    ->prefix('R$')
-                                    ->step(0.01)
-                                    ->minValue(0)
-                                    ->default('0.00')
-                                    ->live(onBlur: true),
-                                Placeholder::make('line_total')
-                                    ->label('Total')
-                                    ->content(fn (Get $get): string => 'R$ '.self::formatMoney(
-                                        self::lineTotal($get('quantity'), $get('unit_price'), $get('discount_amount')),
-                                    )),
-                            ])
-                            ->columns(6)
-                            ->defaultItems(1)
-                            ->addActionLabel('Adicionar item')
-                            ->columnSpanFull(),
-                        Placeholder::make('items_total')
-                            ->label('Subtotal dos itens')
-                            ->content(fn (Get $get): string => 'R$ '.self::formatMoney(self::itemsTotal($get('items') ?? []))),
-                        Placeholder::make('sale_total')
-                            ->label('Total da venda')
-                            ->content(fn (Get $get): string => 'R$ '.self::formatMoney(
-                                max(0, self::itemsTotal($get('items') ?? []) - (float) ($get('discount_amount') ?? 0)),
-                            )),
-                    ])
-                    ->columns(2),
-                Section::make('Pagamentos')
-                    ->schema([
-                        Repeater::make('payments')
-                            ->label('Pagamentos')
-                            ->schema([
-                                TextInput::make('amount')
-                                    ->label('Valor')
-                                    ->numeric()
-                                    ->prefix('R$')
-                                    ->step(0.01)
-                                    ->minValue(0.01)
-                                    ->required(),
-                                TextInput::make('fee_amount')
-                                    ->label('Taxa')
-                                    ->numeric()
-                                    ->prefix('R$')
-                                    ->step(0.01)
-                                    ->minValue(0)
-                                    ->default('0.00'),
-                                Select::make('method')
-                                    ->label('Forma')
-                                    ->options(PaymentMethod::options())
-                                    ->default(PaymentMethod::Pix->value)
-                                    ->required()
-                                    ->native(false),
-                                Select::make('financial_account_id')
-                                    ->label('Conta')
-                                    ->options(fn (): array => FinancialAccount::query()
-                                        ->where('company_id', Filament::getTenant()?->getKey())
-                                        ->where('is_active', true)
-                                        ->orderBy('name')
-                                        ->pluck('name', 'id')
-                                        ->all())
-                                    ->searchable()
-                                    ->required()
-                                    ->native(false),
-                                DateTimePicker::make('paid_at')
-                                    ->label('Pago em')
-                                    ->default(now())
-                                    ->required()
-                                    ->native(false),
-                                Textarea::make('notes')
-                                    ->label('Obs.')
-                                    ->rows(2),
-                            ])
-                            ->columns(3)
-                            ->defaultItems(1)
-                            ->addActionLabel('Adicionar pagamento')
-                            ->columnSpanFull(),
-                    ]),
-                Textarea::make('notes')
-                    ->label('Observações')
-                    ->rows(3)
-                    ->columnSpanFull(),
-            ]);
+        return $schema->statePath('data')->components([
+            QuickCreateFields::applyClientCreate(
+                Select::make('client_id')
+                    ->label('Cliente (opcional)')
+                    ->placeholder('Venda sem cliente identificado')
+                    ->options(fn (): array => Client::query()->whereBelongsTo($this->company())
+                        ->active()->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()
+                    ->native(false),
+            ),
+            Section::make('Detalhes da venda')
+                ->schema([
+                    DateTimePicker::make('sold_at')->label('Data da venda')->default(now())->required()->native(false),
+                    TextInput::make('discount_amount')
+                        ->visible(fn (): bool => CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount))
+                        ->label('Desconto geral')
+                        ->numeric()->prefix('R$')->step(0.01)->minValue(0)->default('0.00')->live(onBlur: true),
+                    ViewField::make('notes')->label('Observações')->rule('string')
+                        ->view('filament.app.pages.partials.point-of-sale-notes'),
+                ])
+                ->compact()
+                ->collapsible()
+                ->collapsed(),
+        ]);
     }
 
-    /**
-     * @return array<Action>
-     */
-    protected function getFormActions(): array
+    public function paymentForm(Schema $schema): Schema
     {
-        return [
-            Action::make('save')
-                ->label('Finalizar venda')
-                ->icon('heroicon-o-check-circle')
-                ->submit('save'),
-        ];
-    }
-
-    public function content(Schema $schema): Schema
-    {
-        return $schema
-            ->components([
-                Form::make([EmbeddedSchema::make('form')])
-                    ->id('point-of-sale-form')
-                    ->livewireSubmitHandler('save')
-                    ->footer([
-                        Actions::make($this->getFormActions()),
-                    ]),
-            ]);
-    }
-
-    protected static function requiredCompanyModule(): CompanyModule
-    {
-        return CompanyModule::Sales;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    protected static function itemTypeOptions(): array
-    {
-        return [
-            SaleItemType::Product->value => SaleItemType::Product->label(),
-            SaleItemType::Service->value => SaleItemType::Service->label(),
-            SaleItemType::Custom->value => SaleItemType::Custom->label(),
-        ];
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    protected static function productOptions(): array
-    {
-        /** @var Company $company */
-        $company = Filament::getTenant();
-
-        return Product::query()
-            ->where('company_id', $company->getKey())
-            ->active()
-            ->sellable()
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(fn (Product $product): array => [
-                $product->getKey() => sprintf(
-                    '%s · R$ %s · estoque %s',
-                    $product->name,
-                    number_format((float) $product->sale_price, 2, ',', '.'),
-                    $product->tracks_stock ? $product->getCurrentStockQuantity() : 'sem controle',
-                ),
-            ])
-            ->all();
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    protected static function serviceOptions(): array
-    {
-        /** @var Company $company */
-        $company = Filament::getTenant();
-
-        return Service::query()
-            ->where('company_id', $company->getKey())
-            ->active()
-            ->sellable()
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get()
-            ->mapWithKeys(fn (Service $service): array => [
-                $service->getKey() => sprintf(
-                    '%s · R$ %s',
-                    $service->name,
-                    number_format((float) $service->price, 2, ',', '.'),
-                ),
-            ])
-            ->all();
-    }
-
-    protected static function lineTotal(mixed $quantity, mixed $unitPrice, mixed $discount): float
-    {
-        return max(0, ((float) $quantity * (float) $unitPrice) - (float) $discount);
-    }
-
-    /**
-     * @param  array<int, array<string, mixed>>  $items
-     */
-    protected static function itemsTotal(array $items): float
-    {
-        return collect($items)
-            ->sum(fn (array $item): float => self::lineTotal(
-                $item['quantity'] ?? 0,
-                $item['unit_price'] ?? 0,
-                $item['discount_amount'] ?? 0,
-            ));
-    }
-
-    protected static function formatMoney(float $amount): string
-    {
-        return number_format($amount, 2, ',', '.');
+        return $schema->statePath('data')->components([
+            Repeater::make('payments')
+                ->label('Pagamentos')
+                ->schema([
+                    TextInput::make('amount')->label('Valor')->numeric()->prefix('R$')->step(0.01)->minValue(0.01)->required(),
+                    TextInput::make('fee_amount')->label('Taxa')->numeric()->prefix('R$')->step(0.01)->minValue(0)->default('0.00'),
+                    Select::make('method')->label('Forma')->options(PaymentMethod::options())
+                        ->default(PaymentMethod::Pix->value)->required()->native(false),
+                    Select::make('financial_account_id')->label('Conta')
+                        ->options(fn (): array => FinancialAccount::query()->whereBelongsTo($this->company())
+                            ->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
+                        ->searchable()->required()->native(false),
+                    DateTimePicker::make('paid_at')->label('Pago em')->default(now())->required()->native(false),
+                    Textarea::make('notes')->label('Obs.')->rows(2),
+                ])
+                ->columns(['default' => 1, 'sm' => 2, 'xl' => 3])
+                ->defaultItems(1)
+                ->addActionLabel('Adicionar pagamento')
+                ->columnSpanFull(),
+        ]);
     }
 
     protected function fillDefaultForm(): void
     {
+        $this->saleReference = 'pos:'.Str::uuid();
         $this->form->fill([
             'sold_at' => now(),
             'discount_amount' => '0.00',
-            'items' => [[
-                'item_type' => SaleItemType::Product->value,
-                'quantity' => '1',
-                'unit_price' => '0.00',
-                'discount_amount' => '0.00',
-            ]],
+            'items' => [],
+        ]);
+        $this->paymentForm->fill([
+            ...$this->data,
             'payments' => [[
                 'amount' => null,
                 'fee_amount' => '0.00',
@@ -489,5 +449,56 @@ class PointOfSalePage extends Page
                 'paid_at' => now(),
             ]],
         ]);
+        $this->resetValidation();
+    }
+
+    private function validatedItems(): array
+    {
+        return PointOfSaleCart::validatedItems(
+            $this->data['items'] ?? [],
+            CurrentCompanyAccess::allows(CompanyPermission::ApplySaleDiscount),
+        );
+    }
+
+    private function mapSaleErrors(ValidationException $exception, array $rowKeys): ValidationException
+    {
+        if ($rowKeys === []) {
+            return $exception;
+        }
+
+        $errors = [];
+        foreach ($exception->errors() as $field => $messages) {
+            $key = preg_replace_callback('/^items\.(\d+)\./', function (array $match) use ($rowKeys): string {
+                return 'items.'.($rowKeys[(int) $match[1]] ?? $match[1]).'.';
+            }, $field);
+            $errors[$key] = $messages;
+        }
+
+        return ValidationException::withMessages($errors);
+    }
+
+    private function completedSale(Company $company): ?Sale
+    {
+        return Sale::query()->whereBelongsTo($company)
+            ->where('sold_by', auth()->id())
+            ->where('reference_key', $this->saleReference)
+            ->first();
+    }
+
+    private function products(Company $company): Builder
+    {
+        return Product::query()->whereBelongsTo($company)->active()->sellable()->with(['inventoryBalance', 'measurementUnit']);
+    }
+
+    private function services(Company $company): Builder
+    {
+        return Service::query()->whereBelongsTo($company)->active()->sellable();
+    }
+
+    private function company(): Company
+    {
+        abort_unless(static::canAccess(), 403);
+
+        return Filament::getTenant();
     }
 }

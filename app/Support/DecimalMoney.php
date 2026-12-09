@@ -4,6 +4,13 @@ namespace App\Support;
 
 class DecimalMoney
 {
+    public static function lineTotal(string $quantity, string $unitPrice, string $discount): string
+    {
+        $gross = self::round(bcmul($quantity, $unitPrice, 4));
+
+        return self::round(bcsub($gross, $discount, 4));
+    }
+
     public static function round(string $amount, int $scale = 2): string
     {
         if (bccomp($amount, '0', $scale + 4) === 0) {

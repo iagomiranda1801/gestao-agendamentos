@@ -201,8 +201,7 @@ class SaleService
                 "items.{$index}.unit_price",
             );
             $discountAmount = $this->normalizeNonNegativeMoney($item['discount_amount'] ?? '0', "items.{$index}.discount_amount");
-            $lineGross = DecimalMoney::round(bcmul($quantity, $unitPrice, 4));
-            $lineTotal = DecimalMoney::round(bcsub($lineGross, $discountAmount, 4));
+            $lineTotal = DecimalMoney::lineTotal($quantity, $unitPrice, $discountAmount);
 
             if (bccomp($lineTotal, '0.00', 2) < 0) {
                 throw ValidationException::withMessages([
