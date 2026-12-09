@@ -72,32 +72,57 @@ class OperationsAssistantTest extends TestCase
         $company = $this->companyWithAssistant(['scheduling'], CompanyProfile::Salon);
         $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
         Filament::setCurrentPanel(Segment::panelId('salon'));
-        $this->fakeAssistant('client', ['name' => 'Ana Ribeiro', 'phone' => '11910002000', 'company_id' => 1000]);
+        $this->fakeAssistant(null, ['name' => 'Ana Ribeiro', 'phone' => '11910002000', 'email' => 'ana@example.test', 'company_id' => 1000]);
 
         $page = Livewire::test(OperationsAssistantPage::class)
             ->assertSee('Cadastrar cliente')
             ->assertDontSee('Cadastrar produto')
             ->assertDontSee('Lançar compra')
             ->assertDontSee('test-operations-key')
-            ->set('requestText', 'Cadastra Ana Ribeiro, WhatsApp 11910002000')
+            ->call('chooseAction', 'client')
+            ->set('requestText', 'Cadastra Ana Ribeiro, WhatsApp 11910002000, e-mail ana@example.test')
             ->call('prepare')
             ->assertHasNoErrors();
 
         $this->assertDatabaseMissing('clients', ['name' => 'Ana Ribeiro']);
         Http::assertSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer test-operations-key')
-            && $request['model'] === 'test-model');
+            && $request['model'] === 'test-model'
+            && str_contains($request['messages'][0]['content'], 'A ação client já foi selecionada'));
         $token = $this->draftToken();
         $page->assertRedirect(CreateClient::getUrl(['assistant' => $token]));
 
         Livewire::withQueryParams(['assistant' => $token])
             ->test(CreateClient::class)
-            ->assertFormSet(['name' => 'Ana Ribeiro', 'phone' => '11910002000'])
+            ->assertFormSet(['name' => 'Ana Ribeiro', 'phone' => '11910002000', 'email' => 'ana@example.test'])
             ->fillForm(['name' => 'Ana Ribeiro da Silva'])
             ->call('create')
             ->assertHasNoFormErrors();
 
         $this->assertDatabaseHas('clients', ['company_id' => $company->getKey(), 'name' => 'Ana Ribeiro da Silva']);
         $this->assertNull(session()->get("assistant_drafts.{$token}"));
+    }
+
+    public function test_client_shortcut_opens_review_for_an_uppercase_name_and_whatsapp_request(): void
+    {
+        $company = $this->companyWithAssistant(['scheduling', 'stock'], CompanyProfile::Salon);
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+        Filament::setCurrentPanel(Segment::panelId('salon'));
+        Http::fake();
+
+        $page = Livewire::test(OperationsAssistantPage::class)
+            ->call('chooseAction', 'client')
+            ->set('requestText', 'CRIA O CLIENTE ANA DE TESTE, COM WHATSAPP 0090000-0000')
+            ->call('prepare')
+            ->assertHasNoErrors();
+
+        Http::assertNothingSent();
+        $this->assertDatabaseMissing('clients', ['name' => 'ANA DE TESTE']);
+        $token = $this->draftToken();
+        $page->assertRedirect(CreateClient::getUrl(['assistant' => $token]));
+
+        Livewire::withQueryParams(['assistant' => $token])
+            ->test(CreateClient::class)
+            ->assertFormSet(['name' => 'ANA DE TESTE', 'phone' => '00900000000']);
     }
 
     public function test_product_and_purchase_use_the_regular_stock_forms(): void
@@ -196,12 +221,14 @@ class OperationsAssistantTest extends TestCase
         return $company;
     }
 
-    private function fakeAssistant(string $action, array $data): void
+    private function fakeAssistant(?string $action, array $data): void
     {
+        $response = $action === null ? ['data' => $data] : ['action' => $action, 'data' => $data];
+
         Http::swap(new Factory);
         Http::preventStrayRequests();
         Http::fake(['https://api.openai.com/v1/chat/completions' => Http::response([
-            'choices' => [['message' => ['content' => json_encode(['action' => $action, 'data' => $data])]]],
+            'choices' => [['message' => ['content' => json_encode($response)]]],
         ])]);
     }
 
