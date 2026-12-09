@@ -138,7 +138,7 @@ class BeautyAIResilienceTest extends TestCase
         $this->assertSame('Tudo bem por aqui, obrigada! 😊', $reply);
 
         $reply = $this->viaJob('Quero entender mais sobre o seu serviço', 'r4');
-        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Corte feminino\n2. Escova\n3. Manicure", $reply);
+        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Alongamento de cílios\n2. Depilação a laser\n3. Limpeza de pele", $reply);
         $this->assertStringNotContainsString('Coloração interna', $reply);
 
         $this->assertSame(0, $this->geminiCalls());
@@ -156,7 +156,7 @@ class BeautyAIResilienceTest extends TestCase
         $this->assertStringContainsString('Como posso te ajudar hoje?', $this->send($company, $instance, 'Ola', 'g1'));
         $this->assertSame('Tudo bem por aqui, obrigada! 😊', $this->send($company, $instance, 'bem e vc?', 'g2'));
         $reply = $this->send($company, $instance, 'o que vocês fazem?', 'g3');
-        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Corte feminino", $reply);
+        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Alongamento de cílios", $reply);
         $this->assertStringNotContainsString('nome', $reply);
         $this->assertDatabaseMissing('clients', ['phone_normalized' => $this->phone]);
         $this->assertSame(0, $this->geminiCalls());

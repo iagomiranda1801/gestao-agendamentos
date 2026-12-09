@@ -2,6 +2,7 @@
 
 namespace App\Services\Beauty;
 
+use App\Models\Company;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -38,11 +39,13 @@ class BeautyFlowDefinition
                 ['label' => 'Quero falar de outro assunto', 'destination' => 'other', 'enabled' => true],
             ],
             'openings' => self::OPENINGS,
+            'services' => BeautyServiceMenu::defaults(),
         ];
     }
 
-    public static function validate(array $definition): array
+    public static function validate(array $definition, Company $company): array
     {
+        $definition += ['services' => BeautyServiceMenu::defaults()];
         $definition = Validator::make(['data' => $definition], [
             'data.greeting' => ['required', 'string', 'max:300'],
             'data.options' => ['required', 'array', 'min:1', 'max:9'],
@@ -52,6 +55,12 @@ class BeautyFlowDefinition
             'data.options.*.enabled' => ['required', 'boolean'],
             'data.openings' => ['required', 'array:'.implode(',', array_keys(self::DESTINATIONS))],
             'data.openings.*' => ['nullable', 'string', 'max:400'],
+            'data.services' => ['required', 'array', 'min:1', 'max:9'],
+            'data.services.*' => ['array:label,category,service_ids'],
+            'data.services.*.label' => ['required', 'string', 'max:120'],
+            'data.services.*.category' => ['nullable', Rule::in(array_keys(BeautyServiceMenu::LABELS))],
+            'data.services.*.service_ids' => ['nullable', 'array', 'max:25'],
+            'data.services.*.service_ids.*' => ['integer', Rule::exists('services', 'id')->where('company_id', $company->id)],
         ])->validate()['data'];
 
         $definition['options'] = array_values($definition['options']);
@@ -59,6 +68,11 @@ class BeautyFlowDefinition
         $labels = array_map(fn (array $option): string => self::normalizeLabel($option['label']), $enabled);
         if ($enabled === [] || in_array('', $labels, true) || count(array_unique($labels)) !== count($labels)) {
             throw ValidationException::withMessages(['data.options' => 'Ative ao menos uma opção e use textos diferentes nas opções ativas.']);
+        }
+        $definition['services'] = array_values($definition['services']);
+        $serviceLabels = array_map(BeautyServiceMenu::normalize(...), BeautyServiceMenu::labels($definition));
+        if (in_array('', $serviceLabels, true) || count(array_unique($serviceLabels)) !== count($serviceLabels)) {
+            throw ValidationException::withMessages(['data.services' => 'Use um nome diferente para cada serviço da lista.']);
         }
 
         return $definition;
@@ -103,7 +117,7 @@ class BeautyFlowDefinition
             (bool) preg_match('/\b(atendente|humano|recepcao|falar com (alguem|uma pessoa|a equipe))\b/', $text) => 'reception',
             (bool) preg_match('/\b(ja fiz (?:um |o )?procedimento|pos[- ]procedimento|cuidados (?:apos|depois do procedimento))\b/', $text) => 'aftercare',
             (bool) preg_match('/\b(outro assunto|outra coisa)\b/', $text) && str_word_count($text) <= 7 => 'other',
-            (bool) preg_match('/\b(quanto custa|quanto (?:e|fica|tempo dura)|duracao|precos?|valores?|como funciona|saber mais|quero entender|informacoes? (?:sobre|do|da|dos|das)|que servicos|quais (?:os |sao os )?servicos|o que (?:voces|vcs|vc|voce) (?:faz|fazem)|horario de funcionamento|(?:abrem?|fecham?) que horas|que horas (?:abrem?|fecham?)|endereco|onde (?:fica|ficam)|localizacao|pix|cartao|pagamento|estacionamento)\b/', $text) => 'information',
+            (bool) preg_match('/\b(quanto custa|quanto (?:e|fica|tempo dura)|duracao|precos?|valores?|como funciona|saber mais|quero entender|informacoes? (?:sobre|do|da|dos|das)|(?:que|quais(?: (?:os|sao os))?) (?:servicos|procedimentos)|o que (?:voces|vcs|vc|voce) (?:faz|fazem)|horario de funcionamento|(?:abrem?|fecham?) que horas|que horas (?:abrem?|fecham?)|endereco|onde (?:fica|ficam)|localizacao|pix|cartao|pagamento|estacionamento)\b/', $text) => 'information',
             (bool) preg_match('/\b(agendar|agendamento|reservar|marcar|tem horario|tem vaga)\b/', $text) => 'booking',
             default => null,
         };

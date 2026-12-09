@@ -134,11 +134,18 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         if ($text === '' || $audio?->isFailure()) {
             return $reply($audio?->notice() ?? 'Me conta por mensagem como posso te ajudar?');
         }
+        if (BeautyAppointmentLookup::requested($text, $definition)) {
+            return ['route' => 'appointment_lookup', 'definition' => $definition];
+        }
 
+        $data = $conversation?->collected_data ?: [];
+        $bookingAnswer = $current === 'booking' && $this->isBookingAnswer($conversation, $text, $data);
+        $picker = $data['beauty_service_picker'] ?? [];
+        $serviceChoice = $bookingAnswer ? null : BeautyServiceMenu::selection($picker['options'] ?? [], $text);
         $choice = $current === null && ! empty($session['menu'])
             ? BeautyFlowDefinition::selection($definition, $text)
             : null;
-        if ($choice === null && $current === null && preg_match('/^(?:opcao )?\d+[.)!]?$/', $normalized)) {
+        if ($choice === null && $serviceChoice === null && $current === null && preg_match('/^(?:opcao )?\d+[.)!]?$/', $normalized)) {
             return empty($session['menu'])
                 ? $reply(BeautyFlowDefinition::menu($definition), ['menu' => true])
                 : $reply('Escolhe uma opção do menu ou me conta como posso te ajudar.');
@@ -151,8 +158,20 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
                 skipReason: 'outside_salon');
         }
 
-        $route = $choice ?? BeautyFlowDefinition::directDestination($text);
-        $topic = $route === 'information' ? $this->informationTopic($normalized, $services) : null;
+        $route = $serviceChoice !== null ? $picker['route'] : ($choice ?? BeautyFlowDefinition::directDestination($text));
+        $topic = $serviceChoice !== null ? ($picker['topic'] ?? null) : ($route === 'information' ? $this->informationTopic($normalized, $services) : null);
+        if ($serviceChoice === null && ! $bookingAnswer && in_array($route ?? $current, [null, 'booking', 'information'], true)) {
+            $group = $this->matchingServiceGroup($definition, $text, $match);
+            if ($group !== null && $route === null && $current === null) {
+                return $reply('Você quer saber mais sobre '.$group['label'].' ou prefere agendar?', ['service_group' => $group]);
+            }
+            if ($topic !== 'services' && $topic !== 'hours') {
+                $serviceChoice = $group ?? ($route !== null ? ($session['service_group'] ?? null) : null);
+                if ($serviceChoice !== null) {
+                    $route ??= $current;
+                }
+            }
+        }
         if ($route === null && $match->isNotEmpty()) {
             $route = match (true) {
                 (bool) preg_match('/\b(fiz|ficou|depois)\b/', $normalized) => 'aftercare',
@@ -169,15 +188,13 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             return $reply(BeautyFlowDefinition::opening($definition, 'other'), ['menu' => true]);
         }
 
-        $data = $conversation?->collected_data ?: [];
-        $bookingAnswer = $current === 'booking' && $this->isBookingAnswer($conversation, $text, $data);
         $opening = $choice !== null || ($route !== null && $this->isOpeningRequest($route, $normalized));
-        if ($route === 'information' && $topic === null && $current === null && $choice === null && $match->isEmpty()
+        if ($route === 'information' && $topic === null && $current === null && $choice === null && $serviceChoice === null && $match->isEmpty()
             && ! $opening) {
             $route = null;
         }
         $response = null;
-        $confirmedRoute = $choice !== null || $opening || $this->isClearSalonRequest($route, $normalized, $match);
+        $confirmedRoute = $choice !== null || $serviceChoice !== null || $opening || $this->isClearSalonRequest($route, $normalized, $match);
         $contextualService = isset($data['beauty_information_service_id']) || isset($data['service_id']);
         if ($route === 'information' && $contextualService && in_array($topic, ['prices', 'duration'], true)
             && preg_match('/^(?:e )?(?:o valor|o preco|quanto custa|quanto sai|quanto tempo dura|qual (?:e )?a duracao)[?.! ]*$/', $normalized)) {
@@ -186,7 +203,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $localInformation = $confirmedRoute && $route === 'information' && ($topic === 'hours' || $topic === 'services'
             || (in_array($topic, ['prices', 'duration'], true) && ($match->count() === 1 || $contextualService)));
         $localHandoff = $confirmedRoute && in_array($route, ['reception', 'reschedule'], true);
-        if (! $opening && ! $bookingAnswer && ! $localInformation && ! $localHandoff && (! $paused || ! $confirmedRoute)) {
+        if (! $opening && $serviceChoice === null && ! $bookingAnswer && ! $localInformation && ! $localHandoff && (! $paused || ! $confirmedRoute)) {
             $response = $this->classify($company, $conversation, $messageId, $text, $current, $services);
         }
 
@@ -195,6 +212,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
                 skipReason: 'outside_salon');
         }
         $inferred = ($response['scope'] ?? null) === 'salon' ? ($response['intent'] ?? null) : null;
+        if (! $bookingAnswer && ! $confirmedRoute && $inferred === 'appointment_lookup') {
+            return ['route' => 'appointment_lookup', 'definition' => $definition];
+        }
         if (! $confirmedRoute && (! is_string($inferred) || ! isset(BeautyFlowDefinition::DESTINATIONS[$inferred]))) {
             $route = null;
         }
@@ -214,15 +234,33 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         return [
             'route' => $route,
             'active_route' => $current,
-            'opening' => $opening && ($route !== 'booking' || ! isset($session['service_id'])),
+            'opening' => $opening && $serviceChoice === null && ($route !== 'booking' || ! isset($session['service_id'])),
             'definition' => $definition,
             'services' => $services,
             'response' => ($response['scope'] ?? null) === 'salon' ? $response : null,
             'topic' => $topic,
             'service_hint' => $session['service_id'] ?? null,
+            'service_choice' => $serviceChoice,
+            'picker_date' => $picker['date'] ?? null,
             'session_key' => $sessionKey,
             'menu_shown' => ! empty($session['menu']),
         ];
+    }
+
+    private function matchingServiceGroup(array $definition, string $text, Collection $matchedServices): ?array
+    {
+        foreach (BeautyServiceMenu::options($definition) as $group) {
+            if (! BeautyServiceMenu::matches($group, $text)) {
+                continue;
+            }
+            if ($matchedServices->contains(fn (Service $service): bool => BeautyServiceMenu::normalize($service->name) !== BeautyServiceMenu::normalize($group['label']))) {
+                return null;
+            }
+
+            return $group;
+        }
+
+        return null;
     }
 
     private function currentRoute(?TattooAiConversation $conversation): ?string
@@ -261,7 +299,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             'aftercare' => (bool) preg_match('/\b(pos[- ]procedimento|(?:apos|depois do) procedimento)\b/', $text),
             'booking', 'reschedule' => (bool) preg_match('/^(?:(?:oi|ola)[,! ]+)?(?:(?:eu )?(?:quero|queria|preciso|gostaria de) )?(?:agendar|reservar|marcar|remarcar|desmarcar|reagendar|cancelar)(?: (?:o|um|meu) horario)?(?: (?:para |de |na |no )?(?:hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)?)?[.?! ]*$/', $text),
             'reception' => (bool) preg_match('/^(?:(?:quero|queria|posso) )?(?:(?:falar|conversar) com (?:a |o |um |uma )?)?(?:recepcao|atendente|humano|alguem|a equipe|equipe|uma pessoa|pessoa)[.?! ]*$/', $text),
-            'information' => (bool) preg_match('/^(?:(?:qual (?:e )?|me passa )?(?:o |os )?)?(?:endereco|precos?|horario de funcionamento|quanto custa|quanto fica|onde fica|aceita pix|aceita cartao|formas de pagamento|tem estacionamento|(?:voces )?(?:abrem?|fecham?) que horas|que horas (?:voces )?(?:abrem?|fecham?)|o que (?:voces|vcs|vc|voce) (?:faz|fazem)|(?:quais (?:sao )?os|que) servicos(?: voces (?:fazem|oferecem|tem))?|quero entender(?: mais)? sobre (?:o seu |os seus )?servicos?)[.?! ]*$/', $text),
+            'information' => (bool) preg_match('/^(?:(?:qual (?:e )?|me passa )?(?:o |os )?)?(?:endereco|precos?|horario de funcionamento|quanto custa|quanto fica|onde fica|aceita pix|aceita cartao|formas de pagamento|tem estacionamento|(?:voces )?(?:abrem?|fecham?) que horas|que horas (?:voces )?(?:abrem?|fecham?)|o que (?:voces|vcs|vc|voce) (?:faz|fazem)|(?:quais(?: (?:sao )?os)?|que) (?:servicos|procedimentos)(?: voces (?:fazem|oferecem|tem))?|quero entender(?: mais)? sobre (?:o seu |os seus )?servicos?)[.?! ]*$/', $text),
             default => false,
         };
     }
@@ -359,6 +397,16 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $data = $conversation->collected_data ?: [];
         $route = $admission['route'] ?? 'booking';
         $definition = $admission['definition'] ?? BeautyFlowDefinition::defaults();
+        if ($route === 'appointment_lookup') {
+            try {
+                return app(BeautyAppointmentLookup::class)->reply($conversation, $text, $definition)
+                    ?? $this->handoff($conversation, 'Vou chamar a equipe para conferir seu horário com segurança.');
+            } catch (Throwable $exception) {
+                $this->logFallback($conversation, $message, 'appointment_lookup_failed', $exception);
+
+                return 'Não consegui consultar seu horário agora. Pode pedir de novo em instantes?';
+            }
+        }
         $services = $admission['services'] ?? $this->scheduling->services($conversation->company);
         $result = $admission['response'] ?? [];
         $action = $result['action'] ?? null;
@@ -374,6 +422,30 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             return $this->handoff($conversation, BeautyFlowDefinition::opening($definition, $route));
         }
 
+        $choice = $admission['service_choice'] ?? null;
+        $chosenService = null;
+        if ($choice !== null) {
+            $topic = $admission['topic'] ?? null;
+            $candidates = isset($choice['service_id'])
+                ? $services->where('id', $choice['service_id'])
+                : BeautyServiceMenu::services($choice, $services);
+            if ($candidates->isEmpty()) {
+                return $this->handoff($conversation, 'Vou chamar a equipe pra te ajudar com '.$choice['label'].'.');
+            }
+            if ($candidates->count() > 1) {
+                $options = $candidates->take(9)->map(fn (Service $service): array => ['label' => $service->name, 'service_id' => $service->id])->all();
+                $question = ($choice['category'] ?? null) === 'laser'
+                    ? 'Qual região você quer tratar?'
+                    : 'Qual opção de '.$choice['label'].' você prefere?';
+
+                return $this->servicePickerReply($conversation, $data, $options, $route, $question, $topic,
+                    $this->dateWithoutModel($conversation->company, $normalized) ?? ($admission['picker_date'] ?? null));
+            }
+            $chosenService = $candidates->first();
+            unset($data['beauty_service_picker']);
+            $conversation->update(['collected_data' => $data]);
+        }
+
         if ($route === 'aftercare' || $route === 'information') {
             if (($admission['active_route'] ?? null) !== 'booking') {
                 $data['beauty_route'] = $route;
@@ -381,7 +453,11 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             }
 
             if (! empty($admission['opening'])) {
-                return BeautyFlowDefinition::opening($definition, $route);
+                $opening = BeautyFlowDefinition::opening($definition, $route);
+
+                return $route === 'information'
+                    ? $this->servicePickerReply($conversation, $data, BeautyServiceMenu::options($definition), $route, $opening)
+                    : $opening;
             }
 
             if ($route === 'aftercare') {
@@ -397,14 +473,13 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             }
 
             $topic = $admission['topic'] ?? ($details['info_topic'] ?? '');
-            $exact = $this->detailsWithoutModel($text, $services);
-            if ($topic === 'prices' && ! isset($exact['service_id']) && ! isset($details['service_id'])
-                && ! isset($data['beauty_information_service_id']) && $action !== 'info'
-                && ! preg_match('/\b(precos|valores|tabela)\b/', $normalized)) {
-                return 'Qual serviço você quer consultar?';
-            }
+            $exact = $chosenService ? ['service_id' => $chosenService->id] : $this->detailsWithoutModel($text, $services);
             $details = array_replace(['service_id' => $data['beauty_information_service_id'] ?? $data['service_id'] ?? null], $details, $exact);
             $service = $this->currentService($details, $services);
+            if ($topic === 'services' || (in_array($topic, ['prices', 'duration'], true) && $service === null)) {
+                return $this->servicePickerReply($conversation, $data, BeautyServiceMenu::options($definition), 'information',
+                    $topic === 'services' ? 'Aqui a gente faz:' : 'Qual serviço você quer consultar?', $topic === 'services' ? null : $topic);
+            }
             if ($service !== null) {
                 $data['beauty_information_service_id'] = $service->id;
                 $conversation->update(['collected_data' => $data]);
@@ -437,7 +512,8 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
         $conversation->update(['collected_data' => $data]);
         if (! empty($admission['opening'])) {
-            return BeautyFlowDefinition::opening($definition, 'booking');
+            return $this->servicePickerReply($conversation, $data, BeautyServiceMenu::options($definition), 'booking',
+                BeautyFlowDefinition::opening($definition, 'booking'));
         }
 
         if (($outcome = $this->resolvePendingNameConfirmation($conversation, $text)) !== null) {
@@ -485,12 +561,12 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             return $this->handoff($conversation);
         }
 
-        $details = array_replace($details, $this->detailsWithoutModel($text, $services));
+        $details = array_replace($details, $chosenService ? ['service_id' => $chosenService->id] : $this->detailsWithoutModel($text, $services));
         if (! isset($details['service_id']) && isset($admission['service_hint'])) {
             $details['service_id'] = $admission['service_hint'];
         }
         if (! isset($details['date'])) {
-            $details['date'] = $this->dateWithoutModel($conversation->company, $normalized);
+            $details['date'] = $this->dateWithoutModel($conversation->company, $normalized) ?? ($admission['picker_date'] ?? null);
         }
         foreach (['manha', 'tarde', 'noite'] as $period) {
             if (! isset($details['period']) && preg_match('/\b(?:de|a|pela) '.$period.'\b/', $normalized)) {
@@ -503,6 +579,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
 
         $nameBefore = $data['name'] ?? null;
         $data = $this->applyDetails($conversation, $data, $details, $text, $services);
+        if (! empty($data['service_id'])) {
+            unset($data['beauty_service_picker']);
+        }
         $conversation->update(['collected_data' => $data]);
         if (! empty($data['name']) && $data['name'] !== $nameBefore) {
             $data['name_source'] = 'customer';
@@ -524,6 +603,15 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
 
         return $this->prefixed($conversation, $greeting, $this->nextStep($conversation, $data, $services));
+    }
+
+    private function servicePickerReply(TattooAiConversation $conversation, array $data, array $options, string $route,
+        string $question, ?string $topic = null, ?string $date = null): string
+    {
+        $data['beauty_service_picker'] = ['route' => $route, 'topic' => $topic, 'options' => array_values($options), 'date' => $date];
+        $conversation->update(['collected_data' => $data]);
+
+        return $question."\n\n".$this->numberedList(array_column($options, 'label'));
     }
 
     private function classify(Company $company, ?TattooAiConversation $conversation, string $messageId,
@@ -607,11 +695,15 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
     {
         $haystack = ' '.trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii($text)))).' ';
 
-        return $services->filter(function (Service $service) use ($haystack): bool {
+        $matches = $services->filter(function (Service $service) use ($haystack): bool {
             $name = trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::lower(Str::ascii((string) $service->name))));
 
             return $name !== '' && str_contains($haystack, ' '.$name.' ');
-        })->values();
+        });
+
+        return $matches->reject(fn (Service $service): bool => $matches->contains(
+            fn (Service $other): bool => str_starts_with(BeautyServiceMenu::normalize($other->name), BeautyServiceMenu::normalize($service->name).' '),
+        ))->values();
     }
 
     /**
@@ -761,7 +853,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
 
         $service = $this->currentService($data, $services);
         if ($service === null) {
-            return "Qual serviço você quer fazer?\n\n".$this->numberedList($services->pluck('name')->take(8)->all());
+            $options = BeautyServiceMenu::options(app(BeautyFlowService::class)->published($company));
+
+            return $this->servicePickerReply($conversation, $data, $options, 'booking', 'Qual serviço você quer fazer?', date: $data['date'] ?? null);
         }
 
         if (! isset($data['professional_id'])) {
@@ -871,7 +965,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
 
         $appointment = $result->appointment;
-        $kept = array_diff_key($data, array_flip(array_merge(self::BOOKING_KEYS, ['email', 'after', 'asked_name', 'beauty_route', 'beauty_menu_shown'])));
+        $kept = array_diff_key($data, array_flip(array_merge(self::BOOKING_KEYS, ['email', 'after', 'asked_name', 'beauty_route', 'beauty_menu_shown', 'beauty_service_picker'])));
         $conversation->update(['collected_data' => $kept, 'status' => 'converted_to_appointment',
             'appointment_id' => $appointment->id, 'client_id' => $appointment->client_id,
             'professional_id' => $appointment->professional_id]);
@@ -900,23 +994,13 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             }
             $serviceId = filter_var($details['service_id'] ?? null, FILTER_VALIDATE_INT);
             $service = $serviceId ? $services->firstWhere('id', $serviceId) : null;
-            $priced = ($service ? collect([$service]) : $services)->filter(fn (Service $item) => (float) $item->price > 0)->take(10);
-            if ($priced->isEmpty()) {
+            if (! $service || (float) $service->price <= 0) {
                 return null;
             }
-            if ($service) {
-                $duration = $settings->show_service_duration && $service->duration_minutes
-                    ? ' e leva uns '.$service->duration_minutes.' min' : '';
+            $duration = $settings->show_service_duration && $service->duration_minutes
+                ? ' e leva uns '.$service->duration_minutes.' min' : '';
 
-                return $service->name.' fica '.$this->money((float) $service->price).$duration.'.';
-            }
-
-            return "Os valores daqui:\n\n".$this->numberedList(
-                $priced->map(fn (Service $item) => $item->name.' '.$this->money((float) $item->price))->all()
-            );
-        }
-        if ($topic === 'services') {
-            return "Aqui a gente faz:\n\n".$this->numberedList($services->pluck('name')->take(12)->all());
+            return $service->name.' fica '.$this->money((float) $service->price).$duration.'.';
         }
         if ($topic === 'duration') {
             $service = $this->currentService($details, $services);
@@ -981,7 +1065,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             .'Quem calcula horários, preços e confirma agendamentos é o sistema. Retorne JSON com scope, intent, action, details e reply. '
             .'scope é salon somente quando a mensagem atual trata de um assunto do salão ou responde à etapa ativa de forma evidente, outside quando é alheia, uncertain quando não dá para saber. '
             .'Nunca classifique assunto fora do salão como salon só porque há atendimento anterior. Em outside ou uncertain deixe intent, action e reply vazios. '
-            .'intent em salon deve ser aftercare (procedimento já feito), information (dúvidas sobre o salão e serviços), booking (agendar ou continuar agendamento), reception (falar com a equipe) ou reschedule (remarcar/cancelar). '
+            .'intent em salon deve ser aftercare (procedimento já feito), information (dúvidas sobre o salão e serviços), booking (agendar ou continuar agendamento), appointment_lookup (consultar o dia ou horário de um agendamento já feito), reception (falar com a equipe) ou reschedule (remarcar/cancelar). '
             .'Em aftercare use info com info_topic other somente quando reply for um trecho literal das orientações do salão aplicável à dúvida. Sintomas preocupantes, reclamações ou falta de orientação exigem handoff. '
             .'Actions: ask (conversar ou esclarecer, por exemplo quando o serviço pedido é ambíguo), save_details (a cliente informou nome, serviço, profissional, dia ou período), '
             .'choose_slot (escolheu um dos offered_slots), confirm (confirmou o agendamento quando awaiting_confirmation é true), '

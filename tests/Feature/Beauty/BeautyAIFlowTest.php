@@ -10,6 +10,7 @@ use App\Filament\App\Pages\BeautyAiFlowPage;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Jobs\HandleWhatsAppInboundMessageJob;
 use App\Models\Appointment;
+use App\Models\BeautyAiFlow;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\CompanyWhatsAppInstance;
@@ -22,12 +23,14 @@ use App\Services\Beauty\BeautyAIConversationService;
 use App\Services\Beauty\BeautyFlowDefinition;
 use App\Services\Beauty\BeautyFlowService;
 use App\Services\Beauty\BeautyInboundEnvelope;
+use App\Services\Beauty\BeautyServiceMenu;
 use App\Services\PublicBooking\OnlineBookingCatalogService;
 use App\Services\PublicBooking\OnlineBookingService;
 use App\Services\WhatsApp\WhatsAppHumanTakeover;
 use App\Support\CompanyDateTime;
 use App\Support\Segment;
 use Carbon\CarbonImmutable;
+use Database\Factories\ProfessionalServiceFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -131,7 +134,8 @@ class BeautyAIFlowTest extends TestCase
 
         $reply = $this->send($company, $instance, 'Quero fazer luzes', 's1');
         $this->assertStringContainsString('Qual serviço', $reply);
-        $this->assertStringContainsString('Corte feminino', $reply);
+        $this->assertStringContainsString('1. Alongamento de cílios', $reply);
+        $this->assertStringNotContainsString('Corte feminino', $reply);
         $this->assertArrayNotHasKey('service_id', TattooAiConversation::query()->firstOrFail()->collected_data);
 
         $reply = $this->send($company, $instance, 'Então um corte feminino', 's2');
@@ -334,6 +338,7 @@ class BeautyAIFlowTest extends TestCase
 
         $page = Livewire::test(BeautyAiFlowPage::class)
             ->assertSee('Menu inicial')
+            ->assertSee('Serviços apresentados no WhatsApp')
             ->set('data.greeting', 'Oi! Aqui é do nosso salão.')
             ->set('previewInput', '2')
             ->call('simulate')
@@ -341,14 +346,152 @@ class BeautyAIFlowTest extends TestCase
             ->assertSee('Oi! Aqui é do nosso salão.')
             ->assertSee(BeautyFlowDefinition::OPENINGS['information']);
         $this->assertDatabaseCount('beauty_ai_flows', 0);
-        $page->call('save', true)->assertHasNoErrors();
+        $firstService = array_key_first($page->get('data.services'));
+        $page->set("data.services.{$firstService}.label", 'Cílios do salão')
+            ->call('simulate')->assertHasNoErrors()->assertSee('Cílios do salão')
+            ->call('save', true)->assertHasNoErrors();
         $flows = app(BeautyFlowService::class);
         $this->assertSame('Oi! Aqui é do nosso salão.', $flows->published($company)['greeting']);
+        $this->assertSame('Cílios do salão', BeautyServiceMenu::labels($flows->published($company))[0]);
         $this->assertSame(BeautyFlowDefinition::defaults(), $flows->published($other));
         $this->assertFalse($flows->allows($other, $admin));
         $this->assertFalse($flows->allows($company, $staff));
         $this->assertDatabaseCount('tattoo_ai_conversations', 0);
         Http::assertNothingSent();
+    }
+
+    public function test_the_public_service_list_groups_laser_variants_and_accepts_a_region_as_text(): void
+    {
+        [$company, $instance, $abdomen, $professional] = $this->setupBeauty();
+        $abdomen->update(['name' => 'Depilação a laser - Abdômen']);
+        $lip = Service::factory()->forCompany($company)->bookable()->active()->create(['name' => 'Depilação a laser buço', 'price' => 65]);
+        ProfessionalServiceFactory::new()->forCompany($company)->create([
+            'professional_id' => $professional->id, 'service_id' => $lip->id, 'is_active' => true,
+        ]);
+        $this->fakeAi([]);
+        Client::factory()->forCompany($company)->create(['name' => 'Ana', 'phone' => $this->phone]);
+
+        $reply = $this->send($company, $instance, 'Quero agendar', 'catalog-1');
+        $this->assertStringContainsString(
+            "1. Alongamento de cílios\n2. Depilação a laser\n3. Limpeza de pele\n4. Sobrancelhas\n5. Hidra Gloss",
+            $reply,
+        );
+        $this->assertStringNotContainsString('Abdômen', $reply);
+        $this->assertStringNotContainsString('buço', $reply);
+
+        $definition = BeautyFlowDefinition::defaults();
+        $definition['services'] = array_reverse($definition['services']);
+        app(BeautyFlowService::class)->save($company, $this->createCompanyUser($company), $definition, 1, publish: true);
+        $reply = $this->send($company, $instance, '2', 'catalog-2');
+        $this->assertStringContainsString('Qual região você quer tratar?', $reply);
+        $this->assertStringContainsString('Abdômen', $reply);
+        $this->assertStringContainsString('buço', $reply);
+        $this->assertStringNotContainsString('Hidra Gloss', $reply);
+
+        $reply = $this->send($company, $instance, 'buço', 'catalog-3');
+        $this->assertStringContainsString('Pra Depilação a laser buço', $reply);
+        $this->assertSame($lip->id, TattooAiConversation::query()->sole()->collected_data['service_id']);
+        $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_a_published_public_name_can_point_to_a_differently_named_catalog_service(): void
+    {
+        [$company, $instance, $service] = $this->setupBeauty();
+        $service->update(['name' => 'D-013 Especial']);
+        $definition = BeautyFlowDefinition::defaults();
+        $definition['services'] = [['label' => 'Laser facial', 'service_ids' => [$service->id]]];
+        app(BeautyFlowService::class)->save($company, $this->createCompanyUser($company), $definition, 1, publish: true);
+        $this->fakeAi([]);
+
+        $reply = $this->send($company, $instance, 'Quais serviços vocês fazem?', 'public-1');
+        $this->assertStringContainsString('1. Laser facial', $reply);
+        $this->assertStringNotContainsString('D-013', $reply);
+        $this->assertStringNotContainsString('Hidra Gloss', $reply);
+        $this->send($company, $instance, 'Laser facial', 'public-2');
+        $this->assertSame($service->id, TattooAiConversation::query()->sole()->collected_data['beauty_information_service_id']);
+    }
+
+    public function test_an_existing_published_flow_receives_the_default_service_list(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $legacyFlow = BeautyFlowDefinition::defaults();
+        unset($legacyFlow['services']);
+        $legacyFlow['greeting'] = 'Oi, aqui é da recepção.';
+        BeautyAiFlow::query()->create(['company_id' => $company->id, 'draft' => $legacyFlow, 'published' => $legacyFlow]);
+        $this->fakeAi([]);
+
+        $reply = $this->send($company, $instance, 'Quais procedimentos vocês fazem?', 'legacy-list');
+
+        $this->assertStringContainsString('1. Alongamento de cílios', $reply);
+        $this->assertStringContainsString('5. Hidra Gloss', $reply);
+        $this->assertSame('Oi, aqui é da recepção.', app(BeautyFlowService::class)->published($company)['greeting']);
+        $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_lookup_answers_from_the_senders_salon_appointment_and_month_without_showing_services(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 10:00:00', 'America/Sao_Paulo'));
+        [$company, $instance, $service, $professional] = $this->setupBeauty();
+        $service->update(['name' => 'Depilação a laser buço']);
+        $client = Client::factory()->forCompany($company)->create(['phone' => '11988887777']);
+        $someoneElse = Client::factory()->forCompany($company)->create(['phone' => '11987654321']);
+        $other = $this->createBookableSetup();
+        $other['client']->update(['phone' => $this->phone]);
+        $otherService = Service::factory()->forCompany($company)->create(['name' => 'Limpeza de pele']);
+        $makeAppointment = function (Client $person, Professional $provider, Service $item, string $date, bool $cancelled = false): void {
+            $salon = $person->company;
+            $start = CompanyDateTime::localToUtc($salon, CompanyDateTime::parseLocal($salon, $date, '10:30'));
+            $factory = Appointment::factory()->forCompany($salon);
+            ($cancelled ? $factory->cancelled() : $factory->confirmed())->create([
+                'client_id' => $person->id, 'professional_id' => $provider->id, 'service_id' => $item->id,
+                'service_name_snapshot' => $item->name, 'start_at' => $start, 'end_at' => $start->addHour(),
+            ]);
+        };
+        $makeAppointment($client, $professional, $service, '2026-12-15');
+        $makeAppointment($client, $professional, $service, '2026-12-13', cancelled: true);
+        $makeAppointment($client, $professional, $service, '2027-01-15');
+        $makeAppointment($client, $professional, $otherService, '2026-12-14');
+        $makeAppointment($someoneElse, $professional, $service, '2026-12-16');
+        $makeAppointment($other['client'], $other['professional'], $other['service'], '2026-12-17');
+        $this->fakeAi([]);
+
+        $reply = $this->send($company, $instance, 'Para quando ficou o meu dia da depilação esse mês?', 'lookup-1');
+        $this->assertStringContainsString('Depilação a laser buço', $reply);
+        $this->assertStringContainsString('terça-feira, 15/12/2026 às 10:30', $reply);
+        foreach (['13/12/2026', '14/12/2026', '16/12/2026', '17/12/2026', '15/01/2027', '1. Alongamento', 'Qual serviço'] as $excluded) {
+            $this->assertStringNotContainsString($excluded, $reply);
+        }
+        $this->assertSame(0, $this->geminiCalls());
+        $this->assertDatabaseCount('appointments', 6);
+    }
+
+    public function test_lookup_with_no_matching_number_does_not_disclose_or_offer_new_services(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $this->fakeAi([]);
+
+        $reply = $this->send($company, $instance, 'Que dia é meu horário?', 'lookup-miss');
+        $this->assertStringContainsString('Não encontrei um horário marcado', $reply);
+        $this->assertStringNotContainsString('Qual serviço', $reply);
+        $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_lookup_with_a_shared_number_hands_off_without_disclosing_a_schedule(): void
+    {
+        [$company, $instance, $service, $professional] = $this->setupBeauty();
+        $client = Client::factory()->forCompany($company)->create(['phone' => $this->phone]);
+        Client::factory()->forCompany($company)->create(['phone' => '11988887777']);
+        Appointment::factory()->forCompany($company)->confirmed()->create([
+            'client_id' => $client->id, 'professional_id' => $professional->id, 'service_id' => $service->id,
+            'service_name_snapshot' => 'Agendamento reservado',
+        ]);
+        $this->fakeAi([]);
+
+        $reply = $this->send($company, $instance, 'Qual é a data do meu agendamento?', 'lookup-shared');
+        $this->assertStringContainsString('Vou chamar a equipe', $reply);
+        $this->assertStringNotContainsString('Agendamento reservado', $reply);
+        $this->assertTrue(TattooAiConversation::query()->sole()->human_takeover);
+        $this->assertSame(0, $this->geminiCalls());
     }
 
     public function test_direct_booking_keeps_day_and_slot_when_an_unrelated_message_arrives(): void

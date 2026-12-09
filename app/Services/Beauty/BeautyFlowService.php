@@ -25,20 +25,25 @@ class BeautyFlowService
     {
         abort_unless($this->allows($company, $user), 403);
 
-        return BeautyAiFlow::find($company->id) ?? new BeautyAiFlow([
+        $flow = BeautyAiFlow::find($company->id) ?? new BeautyAiFlow([
             'company_id' => $company->id, 'draft' => BeautyFlowDefinition::defaults(), 'revision' => 1,
         ]);
+        $flow->draft = $flow->draft + ['services' => BeautyServiceMenu::defaults()];
+
+        return $flow;
     }
 
     public function published(Company $company): array
     {
-        return BeautyAiFlow::find($company->id)?->published ?? BeautyFlowDefinition::defaults();
+        $definition = BeautyAiFlow::find($company->id)?->published ?? BeautyFlowDefinition::defaults();
+
+        return $definition + ['services' => BeautyServiceMenu::defaults()];
     }
 
     public function save(Company $company, User $user, array $definition, int $revision, bool $publish = false): BeautyAiFlow
     {
         abort_unless($this->allows($company, $user), 403);
-        $definition = BeautyFlowDefinition::validate($definition);
+        $definition = BeautyFlowDefinition::validate($definition, $company);
 
         return DB::transaction(function () use ($company, $definition, $revision, $publish): BeautyAiFlow {
             Company::query()->whereKey($company->id)->lockForUpdate()->firstOrFail();
