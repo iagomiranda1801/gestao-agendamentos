@@ -5,12 +5,16 @@ namespace App\Services\WhatsApp;
 use App\Enums\WhatsAppCampaignRecipientStatus;
 use App\Jobs\HandleWhatsAppInboundMessageJob;
 use App\Jobs\TranscribeWhatsAppAudioJob;
+use App\Models\CompanySchedulingSetting;
+use App\Models\CompanyWhatsAppInstance;
 use App\Models\EvolutionWebhookEvent;
 use App\Models\WhatsAppCampaignRecipient;
+use App\Services\Beauty\BeautyInboundEnvelope;
 use App\Services\Tattoo\TattooManualQuoteService;
 use App\Services\WhatsApp\Campaigns\WhatsAppCampaignService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
+use Laravel\Telescope\Telescope;
 
 class EvolutionWebhookService
 {
@@ -21,7 +25,30 @@ class EvolutionWebhookService
     /**
      * @param  array<string, mixed>  $payload
      */
-    public function handle(array $payload): EvolutionWebhookEvent
+    public function handle(array $payload, ?bool $privateBeauty = null): EvolutionWebhookEvent
+    {
+        $privateBeauty ??= $this->isPrivateBeautyInstance($this->stringValue(Arr::get($payload, 'instance')));
+
+        return $privateBeauty
+            ? Telescope::withoutRecording(fn (): EvolutionWebhookEvent => $this->recordAndDispatch($payload, true))
+            : $this->recordAndDispatch($payload, false);
+    }
+
+    public function isPrivateBeautyInstance(?string $instance): bool
+    {
+        if (blank($instance)) {
+            return false;
+        }
+        $registered = CompanyWhatsAppInstance::query()->where('instance_name', $instance)->first();
+        if ($registered !== null) {
+            return (bool) ($registered->company?->isSalon() && $registered->company->schedulingSetting?->beauty_ai_enabled);
+        }
+        $settings = CompanySchedulingSetting::query()->where('whatsapp_instance', $instance)->limit(2)->get();
+
+        return $settings->count() === 1 && $settings->first()->beauty_ai_enabled && $settings->first()->company?->isSalon();
+    }
+
+    private function recordAndDispatch(array $payload, bool $privateBeauty): EvolutionWebhookEvent
     {
         $event = EvolutionWebhookEvent::create([
             'event' => $this->stringValue(Arr::get($payload, 'event')),
@@ -29,11 +56,15 @@ class EvolutionWebhookService
             'message_id' => $this->messageId($payload),
             'provider_status' => $this->providerStatus($payload),
             'remote_jid' => $this->remoteJid($payload),
-            'payload' => $payload,
+            'payload' => $privateBeauty ? [
+                'redacted' => true,
+                'data' => ['key' => ['fromMe' => Arr::get($payload, 'data.key.fromMe')
+                    ?? Arr::get($payload, 'data.0.key.fromMe') ?? Arr::get($payload, 'key.fromMe')]],
+            ] : $payload,
         ]);
 
         $this->updateCampaignRecipient($event, $payload);
-        $this->maybeDispatchInboundBot($event, $payload);
+        $this->maybeDispatchInboundBot($event, $payload, $privateBeauty);
 
         return $event->refresh();
     }
@@ -41,9 +72,9 @@ class EvolutionWebhookService
     /**
      * @param  array<string, mixed>  $payload
      */
-    protected function maybeDispatchInboundBot(EvolutionWebhookEvent $event, array $payload): void
+    protected function maybeDispatchInboundBot(EvolutionWebhookEvent $event, array $payload, bool $privateBeauty = false): void
     {
-        $this->maybePauseBotForManualReply($event, $payload);
+        $this->maybePauseBotForManualReply($event, $payload, $privateBeauty);
 
         if (! $this->isInboundUserMessage($payload)) {
             return;
@@ -69,34 +100,40 @@ class EvolutionWebhookService
 
         $text = $this->extractText($payload);
         $audio = $text === '' ? $this->audioInfo($payload) : null;
-        $manualQuotes = app(TattooManualQuoteService::class);
+        if (! $privateBeauty) {
+            $manualQuotes = app(TattooManualQuoteService::class);
+            if ($audio !== null && $manualQuotes->isArtistPhone($instance, $phone)) {
+                $this->dispatchAudioJob($event, $instance, $phone, $audio, TranscribeWhatsAppAudioJob::ARTIST_REPLY);
 
-        // Nota de voz do tatuador no número pessoal dele: transcreve e trata como resposta digitada.
-        if ($audio !== null && $manualQuotes->isArtistPhone($instance, $phone)) {
-            $this->dispatchAudioJob($event, $instance, $phone, $audio, TranscribeWhatsAppAudioJob::ARTIST_REPLY);
-
-            return;
-        }
-
-        // Número pessoal do tatuador: responde "1/2" do orçamento detectado, nunca vira cliente.
-        if ($manualQuotes->handleArtistMessage($instance, $phone, $text)) {
-            return;
+                return;
+            }
+            if ($manualQuotes->handleArtistMessage($instance, $phone, $text)) {
+                return;
+            }
         }
 
         app(WhatsAppHumanTakeover::class)->rememberInbound($instance, $phone);
 
-        HandleWhatsAppInboundMessageJob::dispatch(
-            instanceName: $instance,
-            remoteJid: $remoteJid,
-            phone: $phone,
-            text: $text,
-            messageId: (string) ($event->message_id ?? ''),
-            imageMime: $this->imageMime($payload),
-            pushName: $this->pushName($payload),
-            audioMime: $audio['mime'] ?? null,
-            audioSeconds: $audio['seconds'] ?? null,
-            audioBytes: $audio['bytes'] ?? null,
-        );
+        $inbound = [
+            'instanceName' => $instance,
+            'remoteJid' => $remoteJid,
+            'phone' => $phone,
+            'text' => $privateBeauty ? mb_substr($text, 0, 4000) : $text,
+            'messageId' => (string) ($event->message_id ?? ''),
+            'imageMime' => $this->imageMime($payload),
+            'pushName' => $this->pushName($payload),
+            'audioMime' => $audio['mime'] ?? null,
+            'audioSeconds' => $audio['seconds'] ?? null,
+            'audioBytes' => $audio['bytes'] ?? null,
+        ];
+        if ($privateBeauty) {
+            $reference = BeautyInboundEnvelope::store($inbound);
+            HandleWhatsAppInboundMessageJob::dispatch('', '', '', '', beautyEnvelope: $reference);
+
+            return;
+        }
+
+        HandleWhatsAppInboundMessageJob::dispatch(...$inbound);
     }
 
     /**
@@ -229,7 +266,7 @@ class EvolutionWebhookService
      *
      * @param  array<string, mixed>  $payload
      */
-    protected function maybePauseBotForManualReply(EvolutionWebhookEvent $event, array $payload): void
+    protected function maybePauseBotForManualReply(EvolutionWebhookEvent $event, array $payload, bool $privateBeauty = false): void
     {
         $eventName = strtolower((string) Arr::get($payload, 'event'));
 
@@ -261,7 +298,7 @@ class EvolutionWebhookService
         $manualQuotes = app(TattooManualQuoteService::class);
 
         // Conversa com o próprio tatuador (avisos de orçamento): não pausa nada.
-        if ($manualQuotes->isArtistPhone($instance, $phone)) {
+        if (! $privateBeauty && $manualQuotes->isArtistPhone($instance, $phone)) {
             return;
         }
 
@@ -281,6 +318,9 @@ class EvolutionWebhookService
         }
 
         $takeover->pause($instance, $phone);
+        if ($privateBeauty) {
+            return;
+        }
 
         try {
             $outboundText = $this->extractText($payload);

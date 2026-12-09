@@ -54,7 +54,8 @@ class BeautyAINameTest extends TestCase
     {
         [$company, $instance] = $this->setupBeauty();
 
-        $this->assertSame("Oi, Ana! Tudo bem? 😊\n\nÉ Ana mesmo?", $this->send($company, $instance, 'Oi', 'b1', 'Ana'));
+        $this->assertSame("Oi, Ana, tudo bem? Consigo sim te ajudar com Corte feminino!\n\nÉ Ana mesmo?",
+            $this->send($company, $instance, 'Quero agendar corte feminino', 'b1', 'Ana'));
         $reply = $this->send($company, $instance, 'sim', 'b2', 'Ana');
 
         $this->assertStringStartsWith('Prazer, Ana!', $reply);
@@ -68,12 +69,14 @@ class BeautyAINameTest extends TestCase
     {
         [$company, $instance] = $this->setupBeauty();
 
-        $this->send($company, $instance, 'Oi', 'c1', 'Ana');
+        $this->send($company, $instance, 'Quero agendar corte feminino', 'c1', 'Ana');
         $this->send($company, $instance, 'não, é Bia', 'c2', 'Ana');
         $this->assertSame('Bia', TattooAiConversation::query()->firstOrFail()->collected_data['name']);
 
         $this->phone = '5511977776666';
-        $this->assertSame("Oi, tudo bem? 😊\n\nQual seu nome?", $this->send($company, $instance, 'Oi', 'c3', '💅 Studio'));
+        $reply = $this->send($company, $instance, 'Quero agendar corte feminino', 'c3', '💅 Studio');
+        $this->assertStringContainsString('Qual seu nome?', $reply);
+        $this->assertStringNotContainsString('Studio', $reply);
     }
 
     public function test_phrase_client_name_is_replaced_but_valid_one_is_kept(): void
@@ -81,7 +84,7 @@ class BeautyAINameTest extends TestCase
         [$company, $instance] = $this->setupBeauty();
         $client = Client::factory()->forCompany($company)->create(['name' => 'quero fazer as unhas', 'phone' => $this->phone, 'source' => 'whatsapp']);
 
-        $this->send($company, $instance, 'Oi', 'p1');
+        $this->send($company, $instance, 'Quero agendar corte feminino', 'p1');
         $this->send($company, $instance, 'Ana Souza', 'p2');
 
         $this->assertSame('Ana Souza', $client->fresh()->name);

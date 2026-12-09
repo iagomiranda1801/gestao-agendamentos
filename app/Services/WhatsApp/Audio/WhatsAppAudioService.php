@@ -26,7 +26,8 @@ class WhatsAppAudioService
     /**
      * @throws LockTimeoutException
      */
-    public function transcribe(Company $company, string $instanceName, string $messageId, ?int $seconds = null, ?int $bytes = null): AudioTranscription
+    public function transcribe(Company $company, string $instanceName, string $messageId, ?int $seconds = null, ?int $bytes = null,
+        bool $retainTranscript = true): AudioTranscription
     {
         if (! (bool) config('services.whatsapp_audio.enabled', true)) {
             return AudioTranscription::failure(AudioTranscription::UNAVAILABLE, $seconds);
@@ -34,8 +35,8 @@ class WhatsAppAudioService
 
         $cacheKey = "wa:audio:{$company->getKey()}:{$messageId}";
 
-        return Cache::lock($cacheKey.':lock', 120)->block(10, function () use ($company, $instanceName, $messageId, $seconds, $bytes, $cacheKey): AudioTranscription {
-            $cached = Cache::get($cacheKey);
+        return Cache::lock($cacheKey.':lock', 120)->block(10, function () use ($company, $instanceName, $messageId, $seconds, $bytes, $cacheKey, $retainTranscript): AudioTranscription {
+            $cached = $retainTranscript ? Cache::get($cacheKey) : null;
             if (is_array($cached)) {
                 return AudioTranscription::fromArray($cached);
             }
@@ -48,7 +49,7 @@ class WhatsAppAudioService
             }
 
             $result = $this->run($company, $instanceName, $messageId, $seconds, $bytes);
-            if ($result->isOk()) {
+            if ($retainTranscript && $result->isOk()) {
                 Cache::put($cacheKey, $result->toArray(), now()->addDay());
             }
 

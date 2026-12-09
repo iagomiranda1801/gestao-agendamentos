@@ -14,6 +14,8 @@ class EvolutionWebhookController extends Controller
     public function __invoke(Request $request, EvolutionWebhookService $webhooks, ?string $instance = null): JsonResponse
     {
         if (! $this->tokenIsValid($request)) {
+            $request->attributes->set('redact_evolution_diagnostics', true);
+
             return response()->json(['message' => 'Unauthorized'], Response::HTTP_UNAUTHORIZED);
         }
 
@@ -22,6 +24,8 @@ class EvolutionWebhookController extends Controller
             $payloadInstance = data_get($payload, 'instance');
 
             if (filled($instance) && filled($payloadInstance) && (string) $instance !== (string) $payloadInstance) {
+                $request->attributes->set('redact_evolution_diagnostics', true);
+
                 return response()->json([
                     'message' => 'A instância do webhook não corresponde à instância informada pela Evolution.',
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
@@ -31,7 +35,9 @@ class EvolutionWebhookController extends Controller
                 data_set($payload, 'instance', $instance);
             }
 
-            $event = $webhooks->handle($payload);
+            $privateBeauty = $webhooks->isPrivateBeautyInstance(is_string($payload['instance'] ?? null) ? $payload['instance'] : null);
+            $request->attributes->set('redact_evolution_diagnostics', $privateBeauty);
+            $event = $webhooks->handle($payload, $privateBeauty);
 
             return response()->json([
                 'ok' => true,
@@ -39,9 +45,8 @@ class EvolutionWebhookController extends Controller
                 'processed' => $event->processed_at !== null,
             ]);
         } catch (Throwable $exception) {
-            Log::error('Evolution webhook failed.', [
-                'error' => $exception->getMessage(),
-            ]);
+            $request->attributes->set('redact_evolution_diagnostics', true);
+            Log::error('Evolution webhook failed.', ['error_type' => $exception::class]);
 
             return response()->json(['ok' => false], Response::HTTP_INTERNAL_SERVER_ERROR);
         }

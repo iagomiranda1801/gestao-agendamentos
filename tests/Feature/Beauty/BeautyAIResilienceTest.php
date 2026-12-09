@@ -11,7 +11,6 @@ use App\Models\CompanyWhatsAppInstance;
 use App\Models\Professional;
 use App\Models\Service;
 use App\Models\TattooAiConversation;
-use App\Models\TattooAiMessage;
 use App\Services\Beauty\BeautyAIConversationService;
 use App\Services\Beauty\BeautyAISchedulingService;
 use App\Services\PublicBooking\OnlineBookingCatalogService;
@@ -99,7 +98,7 @@ class BeautyAIResilienceTest extends TestCase
         app()->call([new HandleWhatsAppInboundMessageJob('beauty-resilience', $this->phone.'@s.whatsapp.net',
             $this->phone, $text, $id), 'handle']);
 
-        return $this->replyFor($id);
+        return $this->lastReply();
     }
 
     private function send(Company $company, CompanyWhatsAppInstance $instance, string $text, string $id): string
@@ -107,15 +106,14 @@ class BeautyAIResilienceTest extends TestCase
         app(BeautyAIConversationService::class)->handle($company, $instance, $this->phone.'@s.whatsapp.net',
             $this->phone, $text, $id, null);
 
-        return $this->replyFor($id);
+        return $this->lastReply();
     }
 
-    private function replyFor(string $id): string
+    private function lastReply(): string
     {
-        $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => $id, 'status' => 'processed']);
-        $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => 'reply:'.$id, 'status' => 'sent']);
+        $recorded = Http::recorded(fn (Request $request) => str_contains($request->url(), 'sendText'))->last();
 
-        return (string) TattooAiMessage::query()->where('provider_message_id', 'reply:'.$id)->value('body');
+        return (string) ($recorded[0]['text'] ?? '');
     }
 
     private function geminiCalls(): int
@@ -123,33 +121,30 @@ class BeautyAIResilienceTest extends TestCase
         return Http::recorded(fn (Request $request) => str_contains($request->url(), 'generateContent'))->count();
     }
 
-    public function test_reported_conversation_gets_a_reply_to_every_message_even_with_gemini_down(): void
+    public function test_greeting_shows_menu_once_and_answers_service_question_even_with_gemini_down(): void
     {
         $this->setupSalon();
         $this->fakeGemini([]);
 
         $reply = $this->viaJob('Ola', 'r1');
-        $this->assertStringStartsWith('Oi, Iago! Tudo bem? 😊', $reply);
-        $this->assertStringContainsString('Qual serviço você quer fazer?', $reply);
-        $this->assertStringContainsString('Corte feminino', $reply);
+        $this->assertStringStartsWith('Oi! Tudo bem? 😊 Como posso te ajudar hoje?', $reply);
+        $this->assertStringContainsString('3. Quero agendar um horário', $reply);
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
 
-        $reply = $this->viaJob('OI', 'r2');
-        $this->assertStringStartsWith('Oi, Iago!', $reply);
-        $this->assertStringNotContainsString('Como posso te ajudar', $reply);
+        $this->viaJob('OI', 'r2');
+        $this->assertCount(1, Http::recorded(fn (Request $request) => str_contains($request->url(), 'sendText')));
 
         $reply = $this->viaJob('bEM E VC ?', 'r3');
-        $this->assertStringStartsWith('Tudo ótimo por aqui, obrigada! 😊', $reply);
-        $this->assertStringContainsString('Qual serviço', $reply);
+        $this->assertSame('Tudo bem por aqui, obrigada! 😊', $reply);
 
         $reply = $this->viaJob('Quero entender mais sobre o seu serviço', 'r4');
-        $this->assertStringStartsWith("Claro! Aqui a gente faz:\n\n1. Corte feminino\n2. Escova\n3. Manicure", $reply);
-        $this->assertStringContainsString('Qual deles te interessa, Iago?', $reply);
+        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Corte feminino\n2. Escova\n3. Manicure", $reply);
         $this->assertStringNotContainsString('Coloração interna', $reply);
 
         $this->assertSame(0, $this->geminiCalls());
         $conversation = TattooAiConversation::query()->firstOrFail();
         $this->assertFalse((bool) $conversation->human_takeover);
-        $this->assertSame(8, $conversation->messages()->count());
+        $this->assertSame(2, $conversation->messages()->count());
     }
 
     public function test_new_contact_greeting_and_service_question_without_name(): void
@@ -158,11 +153,12 @@ class BeautyAIResilienceTest extends TestCase
         Client::query()->where('phone_normalized', $this->phone)->delete();
         $this->fakeGemini([]);
 
-        $this->assertSame("Oi, tudo bem? 😊\n\nQual seu nome?", $this->send($company, $instance, 'Ola', 'g1'));
-        $this->assertSame("Tudo ótimo por aqui, obrigada! 😊\n\nQual seu nome?", $this->send($company, $instance, 'bem e vc?', 'g2'));
+        $this->assertStringContainsString('Como posso te ajudar hoje?', $this->send($company, $instance, 'Ola', 'g1'));
+        $this->assertSame('Tudo bem por aqui, obrigada! 😊', $this->send($company, $instance, 'bem e vc?', 'g2'));
         $reply = $this->send($company, $instance, 'o que vocês fazem?', 'g3');
-        $this->assertStringStartsWith("Claro! Aqui a gente faz:\n\n1. Corte feminino", $reply);
-        $this->assertStringContainsString('me fala também seu nome', $reply);
+        $this->assertStringStartsWith("Aqui a gente faz:\n\n1. Corte feminino", $reply);
+        $this->assertStringNotContainsString('nome', $reply);
+        $this->assertDatabaseMissing('clients', ['phone_normalized' => $this->phone]);
         $this->assertSame(0, $this->geminiCalls());
     }
 
@@ -172,7 +168,7 @@ class BeautyAIResilienceTest extends TestCase
         Log::spy();
         $this->fakeGemini([fn () => Http::response(['error' => ['code' => 429, 'status' => 'RESOURCE_EXHAUSTED']], 429)]);
 
-        $reply = $this->send($company, $instance, 'Quero marcar um horário', 'q1');
+        $reply = $this->send($company, $instance, 'Quero marcar um horário na sexta', 'q1');
         $this->assertStringStartsWith('Qual serviço você quer fazer?', $reply);
         $this->assertSame(1, $this->geminiCalls());
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $message === 'Beauty AI fallback reply.'
@@ -201,17 +197,17 @@ class BeautyAIResilienceTest extends TestCase
             $this->geminiText('{"action":"info","details":{"info_topic":{"a":1}},"reply":42}'),
         ]);
 
-        foreach (['Quero marcar', 'Pode ser?', 'Me ajuda', 'Hmm', 'E aí, como faço?'] as $i => $text) {
+        foreach (['Me ajuda com isso?', 'Pode ser?', 'Me ajuda', 'Hmm', 'E aí, como faço?'] as $i => $text) {
             $reply = $this->send($company, $instance, $text, 'j'.$i);
             $this->assertNotSame('', trim($reply), "Mensagem '{$text}' ficou sem resposta.");
         }
 
         $this->assertSame(5, $this->geminiCalls());
         $this->assertDatabaseCount('appointments', 0);
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
         Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $message === 'Beauty AI fallback reply.'
             && $context['reason'] === 'model_unavailable')->twice();
-        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $message === 'Beauty AI fallback reply.'
-            && $context['reason'] === 'invalid_action')->once();
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message) => $message === 'Beauty AI invalid classification.')->times(3);
     }
 
     public function test_unexpected_internal_error_still_answers_and_logs(): void

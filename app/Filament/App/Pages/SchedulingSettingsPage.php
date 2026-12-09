@@ -558,7 +558,7 @@ class SchedulingSettingsPage extends Page
                             ->helperText('A IA conversa com a cliente, mostra horários livres reais e marca o agendamento. Usa a chave de IA da empresa configurada abaixo.')
                             ->visible(fn (): bool => (bool) Filament::getTenant()?->isSalon()),
                         Textarea::make('beauty_ai_prompt')->label('Informações e orientações para a IA')
-                            ->helperText('Ex.: endereço, estacionamento, formas de pagamento e cuidados antes do procedimento. A IA só responde dúvidas com base no que estiver aqui; o resto ela passa para a equipe.')
+                            ->helperText('Cadastre endereço, formas de pagamento e cuidados antes e depois dos procedimentos. Para editar a saudação e o menu do WhatsApp, acesse Atendimento com IA → Fluxos.')
                             ->maxLength(3000)->visible(fn (): bool => (bool) Filament::getTenant()?->isSalon()),
                         Select::make('ai_provider')->label('Provedor de IA')
                             ->options(['gemini' => 'Gemini', 'openai' => 'OpenAI', 'openrouter' => 'OpenRouter'])

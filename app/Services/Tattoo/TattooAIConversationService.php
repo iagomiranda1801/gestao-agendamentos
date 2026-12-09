@@ -63,7 +63,7 @@ class TattooAIConversationService extends WhatsAppAIConversationService
      * A primeira resposta da conversa sempre apresenta a assistente (uma
      * única vez); as seguintes nunca se apresentam de novo.
      */
-    protected function replyWithoutSilence(TattooAiConversation $conversation, TattooAiMessage $message): ?string
+    protected function replyWithoutSilence(TattooAiConversation $conversation, TattooAiMessage $message, array $admission = []): ?string
     {
         $first = ! $conversation->messages()->where('direction', 'out')
             ->where('id', '>', $conversation->context_start_message_id ?? 0)->exists();

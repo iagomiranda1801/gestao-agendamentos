@@ -5,24 +5,34 @@ namespace Tests\Feature\Beauty;
 use App\Enums\AppointmentOrigin;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyProfile;
+use App\Enums\CompanyRole;
+use App\Filament\App\Pages\BeautyAiFlowPage;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Jobs\HandleWhatsAppInboundMessageJob;
 use App\Models\Appointment;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\CompanyWhatsAppInstance;
+use App\Models\EvolutionWebhookEvent;
 use App\Models\Professional;
 use App\Models\Service;
 use App\Models\TattooAiConversation;
 use App\Models\TattooAiMessage;
 use App\Services\Beauty\BeautyAIConversationService;
+use App\Services\Beauty\BeautyFlowDefinition;
+use App\Services\Beauty\BeautyFlowService;
+use App\Services\Beauty\BeautyInboundEnvelope;
 use App\Services\PublicBooking\OnlineBookingCatalogService;
 use App\Services\PublicBooking\OnlineBookingService;
 use App\Services\WhatsApp\WhatsAppHumanTakeover;
 use App\Support\CompanyDateTime;
+use App\Support\Segment;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use Tests\Concerns\CreatesPublicBookingFixtures;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\TestCase;
@@ -62,6 +72,11 @@ class BeautyAIFlowTest extends TestCase
         Http::fake(function (Request $request) use (&$queue) {
             if (str_contains($request->url(), 'generateContent')) {
                 $next = array_shift($queue) ?? ['action' => 'ask', 'details' => [], 'reply' => ''];
+                $next += ['scope' => 'salon', 'intent' => match ($next['action'] ?? null) {
+                    'info' => 'information',
+                    'handoff' => 'reception',
+                    default => 'booking',
+                }];
 
                 return Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($next)]]]]]]);
             }
@@ -216,13 +231,13 @@ class BeautyAIFlowTest extends TestCase
         $this->fakeAi([['action' => 'handoff', 'details' => [], 'reply' => '']]);
 
         $reply = $this->send($company, $instance, 'Quero remarcar meu horário de sexta', 'h1');
-        $this->assertStringStartsWith('Beleza, vou chamar a equipe', $reply);
+        $this->assertStringStartsWith('Vou chamar a equipe', $reply);
         $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => 'reply:h1', 'status' => 'sent']);
         $this->assertTrue(TattooAiConversation::query()->firstOrFail()->human_takeover);
 
         $this->send($company, $instance, 'Alô?', 'h2');
         $this->assertDatabaseMissing('tattoo_ai_messages', ['provider_message_id' => 'reply:h2']);
-        $this->assertSame(1, $this->geminiCalls());
+        $this->assertSame(0, $this->geminiCalls());
     }
 
     public function test_unknown_model_action_is_ignored_and_flow_continues(): void
@@ -230,7 +245,7 @@ class BeautyAIFlowTest extends TestCase
         [$company, $instance] = $this->setupBeauty();
         $this->fakeAi([['action' => 'delete_appointments', 'details' => [], 'reply' => 'ok']]);
 
-        $reply = $this->send($company, $instance, 'Quero agendar', 'u1');
+        $reply = $this->send($company, $instance, 'Quero agendar para sexta', 'u1');
         $this->assertSame("Oi, tudo bem? 😊\n\nQual seu nome?", $reply);
         $this->assertDatabaseCount('appointments', 0);
         $this->assertFalse((bool) TattooAiConversation::query()->firstOrFail()->human_takeover);
@@ -243,13 +258,15 @@ class BeautyAIFlowTest extends TestCase
         app(WhatsAppHumanTakeover::class)->pause($instance->instance_name, $this->phone);
 
         app()->call([new HandleWhatsAppInboundMessageJob('beauty-test', $this->phone.'@s.whatsapp.net', $this->phone, 'Oi', 'job-1'), 'handle']);
-        $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => 'job-1', 'status' => 'processed']);
+        $this->assertDatabaseMissing('tattoo_ai_messages', ['provider_message_id' => 'job-1']);
         $this->assertDatabaseMissing('tattoo_ai_messages', ['provider_message_id' => 'reply:job-1']);
         Http::assertNothingSent();
 
         app(WhatsAppHumanTakeover::class)->resume($instance->instance_name, $this->phone);
         app()->call([new HandleWhatsAppInboundMessageJob('beauty-test', $this->phone.'@s.whatsapp.net', $this->phone, 'Oi', 'job-2'), 'handle']);
-        $this->assertStringContainsString('Qual seu nome?', (string) TattooAiMessage::query()->where('provider_message_id', 'reply:job-2')->value('body'));
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'sendText')
+            && str_contains($request['text'], 'Como posso te ajudar hoje?'));
+        $this->assertDatabaseCount('tattoo_ai_messages', 0);
     }
 
     public function test_salon_without_ai_enabled_keeps_the_current_bot(): void
@@ -263,6 +280,213 @@ class BeautyAIFlowTest extends TestCase
         $this->assertSame(0, $this->geminiCalls());
     }
 
+    public function test_published_menu_keeps_the_original_option_for_a_customer_who_already_received_it(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $user = $this->createCompanyUser($company);
+        $this->fakeAi([]);
+
+        $this->send($company, $instance, 'Oi', 'menu-1');
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
+        $this->assertDatabaseMissing('clients', ['phone_normalized' => $this->phone]);
+        $definition = BeautyFlowDefinition::defaults();
+        $definition['greeting'] = 'Olá! Aqui é do salão.';
+        $definition['options'] = array_reverse($definition['options']);
+        $definition['openings']['aftercare'] = 'Qual foi o procedimento?';
+        app(BeautyFlowService::class)->save($company, $user, $definition, 1, publish: true);
+
+        $this->assertSame(BeautyFlowDefinition::OPENINGS['aftercare'], $this->send($company, $instance, '1', 'menu-2'));
+        $this->phone = '5511988887766';
+        $this->send($company, $instance, 'Oi', 'menu-3');
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'sendText')
+            && str_contains($request['text'], "Olá! Aqui é do salão.\n\n1. Quero falar de outro assunto"));
+        $reply = $this->send($company, $instance, 'Já fiz um procedimento e tenho uma dúvida', 'menu-4');
+        $this->assertSame('Qual foi o procedimento?', $reply);
+        $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_a_legacy_greeting_that_asked_for_a_name_can_open_the_new_menu(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        TattooAiConversation::query()->create([
+            'company_id' => $company->id, 'company_whatsapp_instance_id' => $instance->id,
+            'phone_normalized' => $this->phone, 'remote_jid' => $this->phone.'@s.whatsapp.net',
+            'collected_data' => ['asked_name' => true], 'last_interaction_at' => now(),
+        ]);
+        $this->fakeAi([]);
+
+        $this->send($company, $instance, 'Oi', 'legacy-menu');
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'sendText')
+            && str_contains($request['text'], 'Como posso te ajudar hoje?'));
+        $this->assertDatabaseCount('tattoo_ai_messages', 0);
+    }
+
+    public function test_editor_previews_and_publishes_only_for_the_authorized_company(): void
+    {
+        [$company] = $this->setupBeauty();
+        $admin = $this->createCompanyUser($company);
+        $other = $this->createSchedulingCompany(['business_profile' => CompanyProfile::Salon]);
+        $staff = $this->createCompanyUser($company, role: CompanyRole::Employee);
+        $this->authenticateForAppTenant($admin, $company);
+        $this->fakeAi([]);
+
+        $page = Livewire::test(BeautyAiFlowPage::class)
+            ->assertSee('Menu inicial')
+            ->set('data.greeting', 'Oi! Aqui é do nosso salão.')
+            ->set('previewInput', '2')
+            ->call('simulate')
+            ->assertHasNoErrors()
+            ->assertSee('Oi! Aqui é do nosso salão.')
+            ->assertSee(BeautyFlowDefinition::OPENINGS['information']);
+        $this->assertDatabaseCount('beauty_ai_flows', 0);
+        $page->call('save', true)->assertHasNoErrors();
+        $flows = app(BeautyFlowService::class);
+        $this->assertSame('Oi! Aqui é do nosso salão.', $flows->published($company)['greeting']);
+        $this->assertSame(BeautyFlowDefinition::defaults(), $flows->published($other));
+        $this->assertFalse($flows->allows($other, $admin));
+        $this->assertFalse($flows->allows($company, $staff));
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_direct_booking_keeps_day_and_slot_when_an_unrelated_message_arrives(): void
+    {
+        [$company, $instance, $service] = $this->setupBeauty();
+        $service->update(['name' => 'Manicure']);
+        Client::factory()->forCompany($company)->create(['name' => 'Ana Souza', 'phone' => $this->phone]);
+        $this->fakeAi([
+            ['scope' => 'uncertain', 'action' => 'ask'],
+            ['scope' => 'outside'],
+        ]);
+
+        $reply = $this->send($company, $instance, 'Quero manicure sexta', 'direct-1');
+        $conversation = TattooAiConversation::query()->sole();
+        $data = $conversation->collected_data;
+        $this->assertSame($service->id, $data['service_id']);
+        $this->assertTrue(CarbonImmutable::parse($data['date'])->isFriday());
+        $this->assertStringContainsString('Pra Manicure', $reply);
+        $this->assertStringNotContainsString('Como posso te ajudar hoje?', $reply);
+
+        $this->send($company, $instance, 'Explique como funciona um buraco negro', 'direct-2');
+        $this->assertDatabaseMissing('tattoo_ai_messages', ['provider_message_id' => 'direct-2']);
+        $this->assertSame($data, $conversation->fresh()->collected_data);
+
+        $this->send($company, $instance, 'Menu', 'direct-menu');
+        $this->assertDatabaseMissing('tattoo_ai_messages', ['provider_message_id' => 'direct-menu']);
+        $reply = $this->send($company, $instance, '2', 'direct-3');
+        $this->assertStringContainsString($data['offered_slots'][1]['label'], $reply);
+        $this->assertStringContainsString('Posso confirmar?', $reply);
+    }
+
+    public function test_other_subject_only_enters_history_once_linked_to_the_salon(): void
+    {
+        [$company, $instance] = $this->setupBeauty(['beauty_ai_prompt' => 'Endereço do salão: Rua das Flores.']);
+        $this->fakeAi([['action' => 'info', 'details' => ['info_topic' => 'other'], 'reply' => 'Estamos na Rua das Flores.']]);
+        $this->send($company, $instance, 'Oi', 'other-1');
+        $this->send($company, $instance, '4', 'other-2');
+        $this->send($company, $instance, 'Qual a previsão do tempo amanhã?', 'other-3');
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
+
+        $this->assertSame('Estamos na Rua das Flores.', $this->send($company, $instance, 'Qual é o endereço do salão?', 'other-4'));
+        $this->assertDatabaseCount('tattoo_ai_messages', 2);
+        $this->assertDatabaseMissing('clients', ['phone_normalized' => $this->phone]);
+    }
+
+    public function test_aftercare_uses_registered_guidance_and_notifies_the_team_when_review_is_needed(): void
+    {
+        $guidance = 'Use somente o xampu recomendado pela equipe.';
+        [$company, $instance] = $this->setupBeauty(['beauty_ai_prompt' => $guidance]);
+        $admin = $this->createCompanyUser($company);
+        $this->fakeAi([
+            ['intent' => 'aftercare', 'action' => 'info', 'details' => ['info_topic' => 'other'], 'reply' => $guidance],
+            ['intent' => 'aftercare', 'action' => 'info', 'details' => ['info_topic' => 'other'], 'reply' => 'Tome um remédio.'],
+        ]);
+
+        $this->assertSame($guidance, $this->send($company, $instance, 'Fiz corte feminino, qual xampu uso?', 'care-1'));
+        $reply = $this->send($company, $instance, 'Fiz corte feminino e estou com queimadura', 'care-2');
+        $this->assertStringContainsString('vou chamar a equipe', $reply);
+        $this->assertStringNotContainsString('remédio', $reply);
+        $this->assertTrue(TattooAiConversation::query()->sole()->human_takeover);
+        $this->assertSame('Atendimento do salão precisa da equipe', $admin->notifications()->sole()->data['title']);
+    }
+
+    public function test_unrelated_audio_leaves_no_transcript_in_cache_or_history(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        config([
+            'services.openrouter.api_key' => 'audio-test-key',
+            'services.openrouter.base_url' => 'https://openrouter.test/api/v1',
+        ]);
+        Http::fake([
+            'evolution.test/chat/getBase64FromMediaMessage/*' => Http::response([
+                'base64' => base64_encode('OggS-test-audio'), 'mimetype' => 'audio/ogg',
+            ]),
+            'openrouter.test/*' => Http::response([
+                'choices' => [['message' => ['content' => 'Qual a previsão do tempo amanhã?']]],
+            ]),
+            'evolution.test/message/sendText/*' => Http::response(['key' => ['id' => 'audio-sent']]),
+        ]);
+        $payload = [
+            'event' => 'messages.upsert',
+            'instance' => $instance->instance_name,
+            'data' => [
+                'key' => ['id' => 'privacy-audio', 'remoteJid' => $this->phone.'@s.whatsapp.net', 'fromMe' => false],
+                'message' => ['audioMessage' => ['mimetype' => 'audio/ogg', 'seconds' => 7, 'fileLength' => 4000]],
+            ],
+        ];
+        config(['services.evolution.webhook_token' => 'test-token']);
+        $this->postJson('/webhooks/evolution?token=test-token', $payload)->assertOk();
+        $this->postJson('/webhooks/evolution?token=test-token', $payload)->assertOk();
+
+        $this->assertCount(1, Http::recorded(fn (Request $request) => str_contains($request->url(), 'openrouter.test')));
+        $this->assertFalse(Cache::has("wa:audio:{$company->id}:privacy-audio"));
+        $this->assertDatabaseCount('beauty_ai_inbound_envelopes', 0);
+        $this->assertDatabaseCount('tattoo_ai_conversations', 0);
+        $this->assertDatabaseCount('tattoo_ai_messages', 0);
+    }
+
+    public function test_beauty_webhook_keeps_an_encrypted_reference_and_purges_content(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        config(['queue.default' => 'database']);
+        $this->fakeAi([['scope' => 'outside']]);
+        $text = 'Explique como funciona um buraco negro';
+        $payload = [
+            'event' => 'messages.upsert',
+            'instance' => $instance->instance_name,
+            'data' => [
+                'key' => ['id' => 'private-1', 'remoteJid' => $this->phone.'@s.whatsapp.net', 'fromMe' => false],
+                'message' => ['conversation' => $text],
+            ],
+        ];
+        config(['services.evolution.webhook_token' => 'test-token']);
+        $this->postJson('/webhooks/evolution?token=test-token', $payload)->assertOk();
+
+        $this->assertDatabaseHas('evolution_webhook_events', ['message_id' => 'private-1']);
+        $event = EvolutionWebhookEvent::query()->where('message_id', 'private-1')->firstOrFail();
+        $this->assertSame(['redacted' => true, 'data' => ['key' => ['fromMe' => false]]], $event->payload);
+        $this->assertTrue(request()->attributes->getBoolean('redact_evolution_diagnostics'));
+        $this->assertDatabaseCount('jobs', 1);
+        $serialized = json_decode(DB::table('jobs')->sole()->payload, true, flags: JSON_THROW_ON_ERROR)['data']['command'];
+        $this->assertStringNotContainsString($text, $serialized);
+        $this->assertStringNotContainsString($this->phone, $serialized);
+        $queued = unserialize($serialized, ['allowed_classes' => [HandleWhatsAppInboundMessageJob::class]]);
+        $this->assertInstanceOf(HandleWhatsAppInboundMessageJob::class, $queued);
+        $this->assertSame($text, BeautyInboundEnvelope::read($queued->beautyEnvelope)['text']);
+
+        app()->call([$queued, 'handle']);
+        $this->assertDatabaseCount('beauty_ai_inbound_envelopes', 0);
+        $this->assertDatabaseCount('tattoo_ai_messages', 0);
+        $this->assertFalse(Cache::has("wa:audio:{$company->id}:private-1"));
+
+        $expired = BeautyInboundEnvelope::store(['text' => $text]);
+        $this->travel(31)->minutes();
+        $this->assertNull(BeautyInboundEnvelope::read($expired));
+        BeautyInboundEnvelope::prune();
+        $this->assertDatabaseCount('beauty_ai_inbound_envelopes', 0);
+    }
+
     public function test_salon_admin_sees_ai_conversations_with_appointment_card(): void
     {
         [$company, $instance] = $this->setupBeauty();
@@ -271,9 +495,11 @@ class BeautyAIFlowTest extends TestCase
             'company_whatsapp_instance_id' => $instance->id, 'phone_normalized' => $this->phone,
             'remote_jid' => $this->phone.'@s.whatsapp.net', 'collected_data' => ['service_name' => 'Corte feminino']]);
         $this->authenticateForAppTenant($user, $company);
-
-        $this->get(TattooAiConversationResource::getUrl('index'))->assertOk()->assertSee($this->phone);
-        $this->get(TattooAiConversationResource::getUrl('view', ['record' => $conversation]))
+        $panel = Segment::panelId('salon');
+        $base = Segment::baseUrl('salon');
+        $this->get($base.parse_url(TattooAiConversationResource::getUrl('index', panel: $panel), PHP_URL_PATH))
+            ->assertOk()->assertSee($this->phone);
+        $this->get($base.parse_url(TattooAiConversationResource::getUrl('view', ['record' => $conversation], panel: $panel), PHP_URL_PATH))
             ->assertOk()->assertSee('Agendamento')->assertSee('Corte feminino')->assertDontSee('Pedido de tatuagem');
     }
 }

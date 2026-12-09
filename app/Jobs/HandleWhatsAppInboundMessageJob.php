@@ -10,6 +10,7 @@ use App\Models\CompanySchedulingSetting;
 use App\Models\CompanyWhatsAppInstance;
 use App\Models\WhatsAppBotConversation;
 use App\Services\Beauty\BeautyAIConversationService;
+use App\Services\Beauty\BeautyInboundEnvelope;
 use App\Services\CarWash\CarWashBotService;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Scheduling\CompanySchedulingSettingService;
@@ -28,6 +29,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Laravel\Telescope\Telescope;
+use RuntimeException;
 use Throwable;
 
 class HandleWhatsAppInboundMessageJob implements ShouldQueue
@@ -46,10 +49,13 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
         public ?string $audioMime = null,
         public ?int $audioSeconds = null,
         public ?int $audioBytes = null,
+        public ?string $beautyEnvelope = null,
     ) {}
 
     /** Resultado da transcrição desta mensagem (só existe durante o handle). */
     private ?AudioTranscription $audio = null;
+
+    private bool $beautyOnly = false;
 
     public function handle(
         WhatsAppBookingBotService $bot,
@@ -58,6 +64,30 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
         CompanySchedulingSettingService $settingsService,
         WhatsAppOrderLinkBotService $orderLinkBot,
     ): void {
+        if ($this->beautyEnvelope !== null) {
+            Telescope::withoutRecording(function () use ($bot, $client, $modules, $settingsService, $orderLinkBot): void {
+                try {
+                    $inbound = BeautyInboundEnvelope::read($this->beautyEnvelope);
+                    if ($inbound !== null) {
+                        $message = new self(...$inbound);
+                        $message->beautyOnly = true;
+                        if ($this->job !== null) {
+                            $message->setJob($this->job);
+                        }
+                        $message->handle($bot, $client, $modules, $settingsService, $orderLinkBot);
+                    }
+                    if (! $this->job?->isReleased()) {
+                        BeautyInboundEnvelope::forget($this->beautyEnvelope);
+                    }
+                } catch (Throwable $exception) {
+                    Log::warning('Beauty AI inbound processing failed.', ['error_type' => $exception::class]);
+                    throw new RuntimeException('Falha ao processar uma mensagem do Beleza.');
+                }
+            });
+
+            return;
+        }
+
         if (trim($this->phone) === '' || trim($this->instanceName) === '') {
             return;
         }
@@ -74,6 +104,10 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
                 'phone' => $this->phone,
             ]);
 
+            return;
+        }
+
+        if ($this->beautyOnly && (! $company->isSalon() || ! $company->schedulingSetting?->beauty_ai_enabled)) {
             return;
         }
 
@@ -105,12 +139,11 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
         }
 
         if ($company->isSalon() && (bool) $settingsService->getOrCreate($company)->beauty_ai_enabled) {
-            $settings = $settingsService->getOrCreate($company);
             $disabledReason = match (true) {
                 ! $company->is_active => 'inactive_company',
                 ! $modules->hasModule($company, CompanyModule::WhatsApp) => 'whatsapp_module_disabled',
                 ! $modules->hasModule($company, CompanyModule::Scheduling) => 'scheduling_module_disabled',
-                ! (bool) $settings->public_booking_enabled => 'public_booking_disabled',
+                ! $instance => 'missing_instance',
                 default => null,
             };
             if ($disabledReason !== null) {
@@ -122,7 +155,11 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
 
                 return;
             }
-            if ($this->applyAudio($company, $client, replyOnFailure: false)) {
+            if ($this->audioMime !== null && filled($this->messageId)
+                && BeautyAIConversationService::hasHandledMessage($company, $this->messageId)) {
+                return;
+            }
+            if ($this->applyAudio($company, $client, replyOnFailure: false, retainTranscript: false)) {
                 return;
             }
             $this->runAiConversation($company, fn () => app(BeautyAIConversationService::class)->handle($company, $instance, $this->remoteJid,
@@ -221,6 +258,13 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
         $this->sendReply($company, $client, $reply);
     }
 
+    public function failed(): void
+    {
+        if ($this->beautyEnvelope !== null) {
+            BeautyInboundEnvelope::forget($this->beautyEnvelope);
+        }
+    }
+
     /**
      * Se a mensagem é uma nota de voz sem texto, transcreve e usa a transcrição
      * como se o cliente tivesse digitado. Só é chamado depois de saber que o
@@ -229,7 +273,7 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
      * Retorna true quando o job deve parar aqui (voltou para a fila, ou o
      * áudio não pôde ser lido e o cliente já foi avisado).
      */
-    protected function applyAudio(Company $company, EvolutionApiClient $client, bool $replyOnFailure = true): bool
+    protected function applyAudio(Company $company, EvolutionApiClient $client, bool $replyOnFailure = true, bool $retainTranscript = true): bool
     {
         if ($this->audioMime === null || trim($this->text) !== '' || blank($this->messageId)) {
             return false;
@@ -239,6 +283,7 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
             try {
                 $this->audio = app(WhatsAppAudioService::class)->transcribe(
                     $company, $this->instanceName, (string) $this->messageId, $this->audioSeconds, $this->audioBytes,
+                    retainTranscript: $retainTranscript,
                 );
             } catch (LockTimeoutException) {
                 $this->release(5);

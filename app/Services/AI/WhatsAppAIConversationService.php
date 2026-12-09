@@ -58,6 +58,18 @@ abstract class WhatsAppAIConversationService
         return 'WhatsApp AI';
     }
 
+    /** Return false when an inbound message must not enter the conversation history. */
+    protected function admitInbound(Company $company, CompanyWhatsAppInstance $instance, ?TattooAiConversation $conversation,
+        string $phone, string $text, string $messageId, bool $paused, ?AudioTranscription $audio): array|false
+    {
+        return [];
+    }
+
+    protected function curatedReply(TattooAiConversation $conversation, TattooAiMessage $message, array $admission): ?string
+    {
+        return $this->process($conversation, $message);
+    }
+
     public function handle(Company $company, CompanyWhatsAppInstance $instance, string $jid, string $phone,
         string $text, ?string $messageId, ?string $mediaMime, bool $paused = false, ?string $pushName = null,
         ?AudioTranscription $audio = null): void
@@ -67,8 +79,14 @@ abstract class WhatsAppAIConversationService
             return;
         }
         $out = Cache::lock("wa:ai:{$company->id}:{$phone}", 150)->block(10, function () use ($company, $instance, $jid, $phone, $text, $messageId, $mediaMime, $paused, $pushName, $audio): ?TattooAiMessage {
-            $conversation = TattooAiConversation::query()->firstOrCreate(
-                ['company_whatsapp_instance_id' => $instance->id, 'phone_normalized' => $phone],
+            $identity = ['company_whatsapp_instance_id' => $instance->id, 'phone_normalized' => $phone];
+            $conversation = TattooAiConversation::query()->where($identity)->first();
+            $admission = $this->admitInbound($company, $instance, $conversation, $phone, $text, $messageId, $paused, $audio);
+            if ($admission === false) {
+                return null;
+            }
+            $conversation ??= TattooAiConversation::query()->firstOrCreate(
+                $identity,
                 ['company_id' => $company->id, 'remote_jid' => $jid, 'status' => 'collecting_information'],
             );
             $this->linkKnownClient($conversation);
@@ -94,7 +112,7 @@ abstract class WhatsAppAIConversationService
 
                 return null;
             }
-            $reply = $audio?->isFailure() ? $audio->notice() : $this->replyWithoutSilence($conversation, $incoming);
+            $reply = $audio?->isFailure() ? $audio->notice() : $this->replyWithoutSilence($conversation, $incoming, $admission);
             $out = null;
             if ($reply !== null && trim($reply) !== '') {
                 $out = $conversation->messages()->firstOrCreate(
@@ -253,7 +271,7 @@ abstract class WhatsAppAIConversationService
     protected function suppressIfTakenOver(TattooAiConversation $conversation, TattooAiMessage $out): bool
     {
         $paused = app(WhatsAppHumanTakeover::class)->isPaused((string) $conversation->instance?->instance_name, $conversation->phone_normalized);
-        if (! $paused && ! ($conversation->human_takeover && ! $this->isHandoffAcknowledgement((string) $out->body))) {
+        if (! $paused && ! ($conversation->human_takeover && ! $this->isHandoffReply($conversation, $out))) {
             return false;
         }
         $out->update(['status' => 'suppressed']);
@@ -261,15 +279,20 @@ abstract class WhatsAppAIConversationService
         return true;
     }
 
+    protected function isHandoffReply(TattooAiConversation $conversation, TattooAiMessage $out): bool
+    {
+        return $this->isHandoffAcknowledgement((string) $out->body);
+    }
+
     /**
      * Nenhuma mensagem fica sem resposta: se algo inesperado acontecer (Gemini
      * fora do ar, cota esgotada, JSON estranho, erro interno), o cliente recebe
      * a próxima pergunta do fluxo e o motivo fica registrado no log.
      */
-    protected function replyWithoutSilence(TattooAiConversation $conversation, TattooAiMessage $message): ?string
+    protected function replyWithoutSilence(TattooAiConversation $conversation, TattooAiMessage $message, array $admission = []): ?string
     {
         try {
-            return $this->process($conversation, $message);
+            return $this->curatedReply($conversation, $message, $admission);
         } catch (Throwable $exception) {
             $this->logFallback($conversation, $message, 'unexpected_error', $exception);
         }
@@ -307,8 +330,13 @@ abstract class WhatsAppAIConversationService
             'message_id' => $message->provider_message_id, 'reason' => $reason,
             'error_type' => $exception ? $exception::class : null,
             'http_status' => $exception instanceof RequestException ? $exception->response->status() : null,
-            'error' => $exception ? mb_substr($exception->getMessage(), 0, 300) : null,
+            'error' => $exception && $this->includeErrorMessage() ? mb_substr($exception->getMessage(), 0, 300) : null,
         ]);
+    }
+
+    protected function includeErrorMessage(): bool
+    {
+        return true;
     }
 
     protected function normalizedText(string $text): string

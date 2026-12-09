@@ -20,6 +20,10 @@ class TelescopeServiceProvider extends TelescopeApplicationServiceProvider
         $isLocal = $this->app->environment('local');
 
         Telescope::filter(function (IncomingEntry $entry) use ($isLocal) {
+            if ($entry->type === EntryType::REQUEST && request()->attributes->getBoolean('redact_evolution_diagnostics')) {
+                return false;
+            }
+
             return $isLocal
                 || $entry->isReportableException()
                 || $entry->isFailedRequest()
