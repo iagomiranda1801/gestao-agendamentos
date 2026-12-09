@@ -14,7 +14,7 @@ class ModulePriceSeeder extends Seeder
 
     public function run(): void
     {
-        foreach (CompanyModule::cases() as $module) {
+        foreach (CompanyModule::standardModules() as $module) {
             foreach (BillingInterval::cases() as $interval) {
                 ModulePrice::query()->updateOrCreate(
                     [

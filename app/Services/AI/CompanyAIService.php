@@ -15,13 +15,17 @@ use Throwable;
 
 class CompanyAIService
 {
+    public function configuredFor(Company $company): bool
+    {
+        return $this->hasCredentials(CompanySchedulingSetting::query()->whereBelongsTo($company)->first());
+    }
+
     /** @return array<string, mixed> */
     public function structured(string $instruction, string $input, ?string $binary = null, ?string $mime = null, array $context = []): array
     {
         $companyId = $context['company_id'] ?? null;
         $setting = $companyId ? CompanySchedulingSetting::query()->where('company_id', $companyId)->first() : null;
-        if (! $setting || ! in_array($setting->ai_provider, ['gemini', 'openai', 'openrouter'], true)
-            || blank($setting->ai_api_key) || blank($setting->ai_model)) {
+        if (! $this->hasCredentials($setting)) {
             if ($companyId) {
                 $this->notifyCredentialFailure((int) $companyId, 'não configurado', 0);
             }
@@ -97,6 +101,14 @@ class CompanyAIService
             }
             throw $exception;
         }
+    }
+
+    private function hasCredentials(?CompanySchedulingSetting $setting): bool
+    {
+        return $setting !== null
+            && in_array($setting->ai_provider, ['gemini', 'openai', 'openrouter'], true)
+            && filled($setting->ai_api_key)
+            && filled($setting->ai_model);
     }
 
     private function notifyCredentialFailure(int $companyId, string $provider, int $status): void

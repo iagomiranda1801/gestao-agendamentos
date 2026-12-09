@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Company;
 
+use App\Filament\App\Pages\OperationsAssistantPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -13,11 +14,13 @@ use Tests\TestCase;
 class CompanyPermissionCoverageTest extends TestCase
 {
     /**
-     * Pages that any authenticated tenant member may open without a catalog permission.
+     * Pages with explicit access rules that do not use a single catalog permission.
      *
      * @var list<class-string>
      */
-    private const PUBLIC_ALLOWLIST = [
+    private const EXPLICIT_ACCESS = [
+        // Grant access through the create permission of each available operation.
+        OperationsAssistantPage::class,
         SubscriptionExpiredPage::class,
     ];
 
@@ -42,24 +45,24 @@ class CompanyPermissionCoverageTest extends TestCase
         foreach ($discovered as $class) {
             if ($this->isExcluded($class)) {
                 $this->assertNotContains($class, self::PENDING_COVERAGE);
-                $this->assertNotContains($class, self::PUBLIC_ALLOWLIST);
+                $this->assertNotContains($class, self::EXPLICIT_ACCESS);
 
                 continue;
             }
 
             $hasPermission = $this->declaresRequiredPermission($class);
-            $isPublic = in_array($class, self::PUBLIC_ALLOWLIST, true);
+            $hasExplicitAccess = in_array($class, self::EXPLICIT_ACCESS, true);
             $isPending = in_array($class, self::PENDING_COVERAGE, true);
 
             if ($hasPermission && $isPending) {
                 $pendingButCovered[] = $class;
             }
 
-            if (! $hasPermission && ! $isPublic && ! $isPending) {
+            if (! $hasPermission && ! $hasExplicitAccess && ! $isPending) {
                 $uncovered[] = $class;
             }
 
-            if ($hasPermission && $isPublic) {
+            if ($hasPermission && $hasExplicitAccess) {
                 $uncovered[] = $class.' (allowlisted but already declares a permission)';
             }
         }
@@ -70,12 +73,12 @@ class CompanyPermissionCoverageTest extends TestCase
             }
         }
 
-        foreach (self::PUBLIC_ALLOWLIST as $class) {
+        foreach (self::EXPLICIT_ACCESS as $class) {
             $this->assertContains($class, $discovered, $class.' is allowlisted but not registered on the app panel.');
             $this->assertFalse($this->declaresRequiredPermission($class), $class.' is allowlisted and must not declare requiredPermission().');
         }
 
-        $this->assertSame([], $uncovered, 'App-panel class missing a company permission, public allowlist entry, or pending-coverage entry.');
+        $this->assertSame([], $uncovered, 'App-panel class missing a company permission, explicit access entry, or pending-coverage entry.');
         $this->assertSame([], $pendingButCovered, 'Remove from PENDING_COVERAGE; these classes already declare requiredPermission().');
         $this->assertSame([], $obsoletePending, 'Remove from PENDING_COVERAGE; these classes are not registered on the app panel.');
     }

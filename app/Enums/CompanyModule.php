@@ -13,6 +13,7 @@ enum CompanyModule: string
     case WhatsApp = 'whatsapp';
     case Marketing = 'marketing';
     case Orders = 'orders';
+    case AiAssistant = 'ai_assistant';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum CompanyModule: string
             self::WhatsApp => 'WhatsApp operacional',
             self::Marketing => 'Marketing',
             self::Orders => 'Pedidos',
+            self::AiAssistant => 'Assistente IA',
         };
     }
 
@@ -41,15 +43,16 @@ enum CompanyModule: string
             self::WhatsApp => 'Conexão do WhatsApp e mensagens operacionais de agendamento.',
             self::Marketing => 'Campanhas, automações de reconquista, listas e comunicação promocional com clientes.',
             self::Orders => 'Cardápio online, pedidos para retirada ou entrega e tela da cozinha.',
+            self::AiAssistant => 'Preenchimento assistido de clientes, produtos e rascunhos de compra. Liberação manual por empresa.',
         };
     }
 
     /**
      * @return array<string, string>
      */
-    public static function options(): array
+    public static function options(bool $includePilot = true): array
     {
-        return collect(self::cases())
+        return collect($includePilot ? self::cases() : self::standardModules())
             ->mapWithKeys(fn (self $module) => [$module->value => $module->label()])
             ->all();
     }
@@ -62,9 +65,15 @@ enum CompanyModule: string
         return match ($preset) {
             'essential' => [self::Scheduling, self::WhatsApp],
             'professional' => [self::Scheduling, self::WhatsApp, self::Finance, self::Sales, self::Stock],
-            'complete' => self::cases(),
+            'complete' => self::standardModules(),
             default => [self::Scheduling],
         };
+    }
+
+    /** @return list<self> */
+    public static function standardModules(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $module): bool => $module !== self::AiAssistant));
     }
 
     /**

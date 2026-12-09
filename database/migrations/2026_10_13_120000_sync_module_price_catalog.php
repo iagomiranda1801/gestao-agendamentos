@@ -10,7 +10,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        foreach (CompanyModule::cases() as $module) {
+        foreach (CompanyModule::standardModules() as $module) {
             foreach (BillingInterval::cases() as $interval) {
                 DB::table('module_prices')->updateOrInsert(
                     [

@@ -2,15 +2,18 @@
 
 namespace App\Filament\App\Resources\Clients\Pages;
 
+use App\Filament\App\Concerns\FillsFromOperationsAssistant;
 use App\Filament\App\Resources\Clients\ClientResource;
+use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Models\Company;
 use App\Services\Client\ClientService;
 use Filament\Facades\Filament;
-use App\Filament\App\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
 class CreateClient extends CreateRecord
 {
+    use FillsFromOperationsAssistant;
+
     protected static string $resource = ClientResource::class;
 
     protected function handleRecordCreation(array $data): Model

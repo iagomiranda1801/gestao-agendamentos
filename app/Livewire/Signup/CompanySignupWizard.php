@@ -13,6 +13,7 @@ use App\Support\Segment;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -104,10 +105,7 @@ class CompanySignupWizard extends Component
 
     public function goToAdminStep(): void
     {
-        $this->validate([
-            'selectedModules' => ['required', 'array', 'min:1'],
-            'selectedModules.*' => ['in:'.implode(',', array_column(CompanyModule::cases(), 'value'))],
-        ]);
+        $this->validateModules();
 
         $this->step = self::STEP_ADMIN;
     }
@@ -137,6 +135,7 @@ class CompanySignupWizard extends Component
 
         $this->goToReviewStep();
         $this->validate(['timezone' => self::TIMEZONE_RULES]);
+        $this->validateModules();
 
         $this->businessProfile = $this->segmentProfile() ?? $this->businessProfile;
 
@@ -170,7 +169,15 @@ class CompanySignupWizard extends Component
      */
     public function moduleOptions(): array
     {
-        return CompanyModule::options();
+        return CompanyModule::options(includePilot: false);
+    }
+
+    protected function validateModules(): void
+    {
+        $this->validate([
+            'selectedModules' => ['required', 'array', 'min:1'],
+            'selectedModules.*' => [Rule::in(array_keys($this->moduleOptions()))],
+        ]);
     }
 
     /**
@@ -215,7 +222,7 @@ class CompanySignupWizard extends Component
      */
     public function moduleDescriptions(): array
     {
-        return collect(CompanyModule::cases())
+        return collect(CompanyModule::standardModules())
             ->mapWithKeys(fn (CompanyModule $module) => [$module->value => $module->description()])
             ->all();
     }
