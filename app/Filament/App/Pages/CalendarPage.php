@@ -9,6 +9,7 @@ use App\Enums\ScheduleBlockType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Appointments\Concerns\ProvidesExceptionAppointmentActions;
+use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Support\AppointmentSchedulingForm;
 use App\Filament\App\Support\QuickCreateFields;
 use App\Models\Appointment;
@@ -513,6 +514,12 @@ class CalendarPage extends Page
                 ->action(function (array $data): void {
                     $this->createBlockFromSelection($data);
                 }),
+            Action::make('appointmentGuide')
+                ->label('Aprender a agendar')
+                ->icon(Heroicon::OutlinedAcademicCap)
+                ->color('gray')
+                ->visible(fn (): bool => CreateAppointment::canGuideAppointment())
+                ->url(fn (): string => CreateAppointment::appointmentGuideUrl()),
             ...$this->exceptionAppointmentHeaderActions(),
         ];
     }

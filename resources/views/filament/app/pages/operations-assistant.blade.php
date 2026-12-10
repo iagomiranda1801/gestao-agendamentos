@@ -1,22 +1,42 @@
-<x-filament-panels::page>
-    @php
-        $actions = $this::allowedActions();
-        $selected = collect($actions)->first(fn ($action) => $action->value === $selectedAction);
-        $canGuideSale = \App\Filament\App\Pages\PointOfSalePage::canGuideSale();
-        $placeholder = $selected?->example() ?? ($canGuideSale
-            ? 'Me ensina a fazer uma venda no PDV.'
-            : ($actions[0] ?? null)?->example());
-    @endphp
+@php
+    use App\Filament\App\Pages\PointOfSalePage;
+    use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 
-    @if ($canGuideSale)
+    $actions = $this::allowedActions();
+    $selected = collect($actions)->first(fn ($action) => $action->value === $selectedAction);
+    $canGuideSale = PointOfSalePage::canGuideSale();
+    $canGuideAppointment = CreateAppointment::canGuideAppointment();
+    $placeholder = $selected?->example() ?? match (true) {
+        $canGuideAppointment => 'Me ensina a fazer um agendamento.',
+        $canGuideSale => 'Me ensina a fazer uma venda no PDV.',
+        default => ($actions[0] ?? null)?->example(),
+    };
+@endphp
+
+<x-filament-panels::page>
+    @if ($canGuideSale || $canGuideAppointment)
         <x-filament::section heading="Me guie na tela">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <p class="text-sm text-gray-600 dark:text-gray-300">Acompanhe cada etapa enquanto faz a venda no PDV.</p>
-                <x-filament::button
-                    tag="a"
-                    :href="\App\Filament\App\Pages\PointOfSalePage::saleGuideUrl()"
-                    :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
-                >Aprender a vender no PDV</x-filament::button>
+            <div class="space-y-4">
+                @if ($canGuideAppointment)
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Acompanhe o preenchimento de um agendamento na Agenda.</p>
+                        <x-filament::button
+                            tag="a"
+                            :href="CreateAppointment::appointmentGuideUrl()"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                        >Aprender a agendar</x-filament::button>
+                    </div>
+                @endif
+                @if ($canGuideSale)
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Acompanhe cada etapa enquanto faz a venda no PDV.</p>
+                        <x-filament::button
+                            tag="a"
+                            :href="PointOfSalePage::saleGuideUrl()"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                        >Aprender a vender no PDV</x-filament::button>
+                    </div>
+                @endif
             </div>
         </x-filament::section>
     @endif

@@ -56,6 +56,7 @@ class AppointmentForm
                                 ->preload()
                                 ->required()
                                 ->native(false)
+                                ->extraFieldWrapperAttributes(['id' => 'appointment-guide-client', 'data-appointment-guide-target' => 'client'])
                                 ->live()
                                 ->disabled($readOnly),
                         ),
@@ -68,6 +69,7 @@ class AppointmentForm
                             ->default('defined')
                             ->required()
                             ->native(false)
+                            ->extraFieldWrapperAttributes(['id' => 'appointment-guide-service', 'data-appointment-guide-target' => 'service'])
                             ->live()
                             ->disabled($readOnly)
                             ->afterStateUpdated(function (?string $state, Set $set): void {
@@ -83,6 +85,7 @@ class AppointmentForm
                                 ->nullable()
                                 ->helperText('Deixe em branco para definir o procedimento no atendimento.')
                                 ->native(false)
+                                ->extraFieldWrapperAttributes(['data-appointment-guide-target' => 'service'])
                                 ->live()
                                 ->visible(fn (Get $get): bool => $get('service_selection_mode') !== 'to_be_defined')
                                 ->disabled($readOnly)
@@ -105,6 +108,7 @@ class AppointmentForm
                             ->searchable()
                             ->required()
                             ->native(false)
+                            ->extraFieldWrapperAttributes(['data-appointment-guide-target' => 'service'])
                             ->live()
                             ->disabled($readOnly)
                             ->afterStateUpdated(fn (?int $state, Set $set, Get $get) => self::syncPreviewFields(
@@ -126,6 +130,7 @@ class AppointmentForm
                             ->suffix('min')
                             ->required(fn (Get $get): bool => self::isOpenServiceSelection($get))
                             ->visible(fn (Get $get): bool => self::isOpenServiceSelection($get))
+                            ->extraFieldWrapperAttributes(['data-appointment-guide-target' => 'service'])
                             ->live()
                             ->afterStateUpdated(fn (Set $set, Get $get) => self::syncEndPreview($set, $get))
                             ->disabled($readOnly),
@@ -133,6 +138,7 @@ class AppointmentForm
                             ->label('Data')
                             ->required()
                             ->native(false)
+                            ->extraFieldWrapperAttributes(['id' => 'appointment-guide-time', 'data-appointment-guide-target' => 'time'])
                             ->disabled($readOnly)
                             ->live()
                             ->afterStateUpdated(fn (Set $set, Get $get) => self::syncEndPreview($set, $get)),
@@ -140,6 +146,7 @@ class AppointmentForm
                             TimePicker::make('appointment_time')
                                 ->label('Hora inicial')
                                 ->required()
+                                ->extraFieldWrapperAttributes(['data-appointment-guide-target' => 'time'])
                                 ->disabled($readOnly)
                                 ->live()
                                 ->afterStateUpdated(fn (Set $set, Get $get) => self::syncEndPreview($set, $get)),
@@ -196,11 +203,13 @@ class AppointmentForm
                             ->maxLength(500)
                             ->visible(fn (Get $get, ?string $operation): bool => $operation === 'create' && self::createSlotOverlaps($get))
                             ->required(fn (Get $get, ?string $operation): bool => $operation === 'create' && self::createSlotOverlaps($get))
+                            ->extraFieldWrapperAttributes(['data-appointment-guide-target' => 'review'])
                             ->columnSpanFull(),
                         Toggle::make('send_whatsapp_confirmation')
                             ->label('Enviar confirmação ao cliente por WhatsApp')
                             ->helperText('A mensagem será enviada após salvar o agendamento.')
                             ->default(true)
+                            ->extraFieldWrapperAttributes(['id' => 'appointment-guide-review', 'data-appointment-guide-target' => 'review'])
                             ->visible(fn (?string $operation): bool => $operation === 'create'),
                     ])
                     ->columns(2),

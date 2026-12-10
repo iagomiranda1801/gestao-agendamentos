@@ -8,6 +8,7 @@ use App\Enums\CompanyProfile;
 use App\Filament\Admin\Resources\Companies\Pages\EditCompany;
 use App\Filament\App\Pages\OperationsAssistantPage;
 use App\Filament\App\Pages\PointOfSalePage;
+use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Products\Pages\CreateProduct;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
@@ -94,6 +95,35 @@ class OperationsAssistantTest extends TestCase
         Livewire::test(OperationsAssistantPage::class)->assertSee('Configure o provedor');
         $this->assertSame(['scheduling'], $other->refresh()->enabled_modules);
         $this->assertNotContains(CompanyModule::AiAssistant, CompanyModule::billingPreset('complete'));
+    }
+
+    public function test_appointment_guide_opens_without_an_ai_key_and_respects_create_permissions(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['scheduling', 'ai_assistant']]);
+        $user = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($user, $company);
+        Http::fake();
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertSee('Aprender a agendar')
+            ->assertSeeHtml('href="'.CreateAppointment::appointmentGuideUrl().'"')
+            ->set('requestText', 'Me ensina a fazer um agendamento.')
+            ->call('prepare')
+            ->assertRedirect(CreateAppointment::appointmentGuideUrl());
+
+        $company->users()->updateExistingPivot($user->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::ViewAppointments->value, CompanyPermission::CreateClients->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertDontSee('Aprender a agendar')
+            ->set('requestText', 'Como agendar um horário?')
+            ->call('prepare')
+            ->assertHasErrors('requestText');
+        Livewire::withQueryParams(['guia' => 'novo-agendamento'])->test(CreateAppointment::class)->assertForbidden();
+        Http::assertNothingSent();
     }
 
     public function test_public_signup_cannot_request_the_pilot_module(): void

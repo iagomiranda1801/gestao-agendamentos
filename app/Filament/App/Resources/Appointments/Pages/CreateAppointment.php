@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Resources\Appointments\Pages;
 
+use App\Enums\CompanyModule;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Filament\App\Support\AppointmentSchedulingForm;
@@ -10,20 +11,47 @@ use App\Models\Company;
 use App\Models\Professional;
 use App\Models\TattooAiConversation;
 use App\Models\TattooRequest;
+use App\Services\Company\CompanyModuleService;
 use App\Services\Scheduling\AppointmentService;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 
 class CreateAppointment extends CreateRecord
 {
+    private const APPOINTMENT_GUIDE = 'novo-agendamento';
+
     protected static string $resource = AppointmentResource::class;
 
+    protected string $view = 'filament.app.resources.appointments.create-appointment';
+
     public ?int $tattooRequestId = null;
+
+    #[Locked]
+    public bool $appointmentGuideActive = false;
+
+    public static function canGuideAppointment(): bool
+    {
+        $company = Filament::getTenant();
+
+        return $company instanceof Company
+            && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
+            && AppointmentResource::canViewAny()
+            && AppointmentResource::canCreate();
+    }
+
+    public static function appointmentGuideUrl(): string
+    {
+        return AppointmentResource::getUrl('create', ['guia' => self::APPOINTMENT_GUIDE]);
+    }
 
     public function mount(): void
     {
         parent::mount();
+
+        $this->appointmentGuideActive = request()->query('guia') === self::APPOINTMENT_GUIDE && static::canGuideAppointment();
 
         if ($date = request()->query('date')) {
             $this->form->fill(array_merge($this->data ?? [], [
@@ -48,6 +76,53 @@ class CreateAppointment extends CreateRecord
                 'internal_notes' => 'Pedido de tatuagem #'.$tattooRequest->getKey().': '.$tattooRequest->description,
             ]));
         }
+    }
+
+    public function hydrate(): void
+    {
+        parent::hydrate();
+
+        if ($this->appointmentGuideActive && ! static::canGuideAppointment()) {
+            $this->closeAppointmentGuide();
+        }
+    }
+
+    public function startAppointmentGuide(): void
+    {
+        abort_unless(static::canGuideAppointment(), 403);
+
+        $this->appointmentGuideActive = true;
+    }
+
+    public function closeAppointmentGuide(): void
+    {
+        $this->appointmentGuideActive = false;
+        $this->dispatch('appointment-guide-closed');
+    }
+
+    #[Computed]
+    public function appointmentGuideStep(): ?string
+    {
+        if (! $this->appointmentGuideActive) {
+            return null;
+        }
+
+        $data = $this->data ?? [];
+        $hasService = ($data['service_selection_mode'] ?? null) !== 'to_be_defined' && filled($data['service_id'] ?? null);
+
+        return match (true) {
+            blank($data['client_id'] ?? null) => 'client',
+            blank($data['professional_id'] ?? null), ! $hasService && blank($data['duration_minutes_snapshot'] ?? null) => 'service',
+            blank($data['appointment_date'] ?? null), blank($data['appointment_time'] ?? null) => 'time',
+            default => 'review',
+        };
+    }
+
+    protected function getCreatedNotificationTitle(): ?string
+    {
+        return $this->appointmentGuideActive
+            ? 'Guia concluído. Agendamento criado.'
+            : parent::getCreatedNotificationTitle();
     }
 
     protected function afterCreate(): void

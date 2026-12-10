@@ -4,6 +4,7 @@ namespace App\Filament\App\Pages;
 
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
+use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Support\AssistantAction;
 use App\Models\Company;
 use App\Services\AI\CompanyAIService;
@@ -46,7 +47,7 @@ class OperationsAssistantPage extends Page
 
         return $company instanceof Company
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
-            && (static::allowedActions() !== [] || PointOfSalePage::canGuideSale());
+            && (static::allowedActions() !== [] || PointOfSalePage::canGuideSale() || CreateAppointment::canGuideAppointment());
     }
 
     public function mount(): void
@@ -88,11 +89,25 @@ class OperationsAssistantPage extends Page
             'requestText' => ['required', 'string', 'max:2500'],
         ], attributes: ['requestText' => 'pedido']);
 
-        if ($this->selectedAction === null && $this->requestsSaleGuide($validated['requestText'])) {
+        $request = Str::lower(Str::ascii($validated['requestText']));
+        $requestsGuide = $this->selectedAction === null
+            && preg_match('/\b(?:como|ensin\w*|gui[ae]\w*|aprend\w*|tutorial|passo a passo)\b/', $request) === 1;
+
+        if ($requestsGuide && $this->requestsSaleGuide($request)) {
             if (PointOfSalePage::canGuideSale()) {
                 $this->redirect(PointOfSalePage::saleGuideUrl());
             } else {
                 $this->addError('requestText', 'O guia de venda está disponível para usuários com acesso ao PDV.');
+            }
+
+            return;
+        }
+
+        if ($requestsGuide && preg_match('/\b(?:agendamentos?|agendar|marcar (?:um )?horario)\b/', $request) === 1) {
+            if (CreateAppointment::canGuideAppointment()) {
+                $this->redirect(CreateAppointment::appointmentGuideUrl());
+            } else {
+                $this->addError('requestText', 'O guia de agendamento está disponível para quem pode criar agendamentos.');
             }
 
             return;
@@ -140,12 +155,9 @@ class OperationsAssistantPage extends Page
         $this->redirect($action->resource()::getUrl('create', ['assistant' => $token]));
     }
 
-    private function requestsSaleGuide(string $request): bool
+    private function requestsSaleGuide(string $text): bool
     {
-        $text = Str::lower(Str::ascii($request));
-
         return preg_match('/\b(?:pdv|ponto de venda)\b/', $text) === 1
-            && preg_match('/\b(?:como|ensin\w*|gui[ae]\w*|aprend\w*|tutorial|passo a passo)\b/', $text) === 1
             && preg_match('/\b(?:vendas?|vend[ea]r?|us[ae]r?|mexe[r]?)\b/', $text) === 1;
     }
 
