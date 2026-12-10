@@ -9,7 +9,11 @@ class WorkspaceNavigation
 {
     public static function usesCompactMenu(?string $panelId): bool
     {
-        return in_array($panelId, [Segment::DEFAULT_PANEL, Segment::panelId('salon')], true);
+        return in_array($panelId, [
+            Segment::DEFAULT_PANEL,
+            Segment::panelId('salon'),
+            Segment::panelId('tattoo'),
+        ], true);
     }
 
     /** @return list<array{group: ?string, item: NavigationItem, url: string}> */

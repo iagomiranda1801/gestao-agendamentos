@@ -50,39 +50,23 @@
     backdrop-filter: blur(12px);
 }
 
-.fi-sidebar {
-    background: var(--tattoo-sidebar);
-    border-inline-end: 1px solid var(--tattoo-border);
+.fi-panel-estudio {
+    --app-nav-surface: var(--tattoo-sidebar);
+    --app-nav-raised: var(--tattoo-card);
+    --app-nav-border: var(--tattoo-border);
+    --app-nav-text: var(--tattoo-ink);
+    --app-nav-muted: var(--tattoo-muted);
+    --app-nav-hover: var(--tattoo-surface-alt);
+    --app-nav-selected: var(--tattoo-sidebar-active);
+    --app-nav-accent: var(--tattoo-primary);
+    --app-nav-indicator: var(--tattoo-primary);
+    --app-nav-shadow: rgb(0 0 0 / 28%);
+    --app-nav-backdrop: color-mix(in srgb, var(--tattoo-surface) 64%, transparent);
 }
 
-.fi-sidebar-header {
-    background: transparent;
+.fi-panel-estudio .fi-sidebar-header {
     box-shadow: none;
-    border-bottom: 1px solid var(--tattoo-border);
-}
-
-.fi-sidebar-group-label {
-    color: var(--tattoo-muted);
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.fi-sidebar-item-btn {
-    border-radius: 0.55rem;
-}
-
-.fi-sidebar-item-btn:hover {
-    background: var(--tattoo-surface-alt);
-}
-
-.fi-sidebar-item.fi-active .fi-sidebar-item-btn {
-    background: var(--tattoo-sidebar-active);
-}
-
-.fi-sidebar-item.fi-active .fi-sidebar-item-label,
-.fi-sidebar-item.fi-active .fi-sidebar-item-icon {
-    color: var(--tattoo-primary);
+    border-bottom: 1px solid var(--app-nav-border);
 }
 
 .fi-header-heading {
@@ -119,30 +103,6 @@
 /* -------------------------------------------------------------------------- */
 /* Contraste: texto claro mesmo com o Windows no modo claro                   */
 /* -------------------------------------------------------------------------- */
-
-.fi-panel-estudio .fi-sidebar-group-btn,
-.fi-panel-estudio .fi-sidebar-group-label {
-    color: var(--tattoo-muted);
-}
-
-.fi-panel-estudio .fi-sidebar-item-btn,
-.fi-panel-estudio .fi-sidebar-item-label,
-.fi-panel-estudio .fi-sidebar-item-icon,
-.fi-panel-estudio .fi-sidebar-item-btn > .fi-icon {
-    color: var(--tattoo-ink);
-}
-
-.fi-panel-estudio .fi-sidebar-item-icon,
-.fi-panel-estudio .fi-sidebar-item-btn > .fi-icon {
-    color: var(--tattoo-muted);
-}
-
-.fi-panel-estudio .fi-sidebar-item.fi-active .fi-sidebar-item-btn,
-.fi-panel-estudio .fi-sidebar-item.fi-active .fi-sidebar-item-label,
-.fi-panel-estudio .fi-sidebar-item.fi-active .fi-sidebar-item-icon,
-.fi-panel-estudio .fi-sidebar-item.fi-active .fi-sidebar-item-btn > .fi-icon {
-    color: var(--tattoo-primary);
-}
 
 .fi-panel-estudio .fi-topbar,
 .fi-panel-estudio .fi-topbar a,

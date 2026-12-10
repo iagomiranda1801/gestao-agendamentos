@@ -61,12 +61,21 @@ class TattooSegmentTest extends TestCase
 
     public function test_tattoo_company_can_open_tattoo_panel(): void
     {
-        $company = $this->createCompany(['slug' => 'estudio-ink', 'business_profile' => CompanyProfile::TattooStudio]);
+        $company = $this->createCompany([
+            'slug' => 'estudio-ink',
+            'business_profile' => CompanyProfile::TattooStudio,
+            'enabled_modules' => [CompanyModule::Scheduling->value],
+        ]);
         $user = $this->createCompanyUser($company);
 
         $this->actingAs($user)
             ->get("http://{$this->tattooHost}/painel/empresa/estudio-ink")
-            ->assertOk();
+            ->assertOk()
+            ->assertSee('id="app-menu-search-dialog"', false)
+            ->assertSeeInOrder(['data-menu-text="Início ', 'data-menu-text="Agenda ', 'data-menu-text="Clientes '], false)
+            ->assertSee('data-menu-text="Orçamentos de tatuagem Gestão da agenda"', false)
+            ->assertSee('href="http://'.$this->tattooHost.'/painel/empresa/estudio-ink/orcamentos-tatuagem"', false)
+            ->assertDontSee('data-menu-text="Produtos e materiais ', false);
     }
 
     public function test_non_tattoo_company_cannot_open_tattoo_panel(): void
