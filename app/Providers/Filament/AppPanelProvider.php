@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\App\Pages\Auth\Login as AppLogin;
 use App\Filament\App\Pages\Dashboard;
+use App\Filament\App\Support\WorkspaceNavigation;
 use App\Http\Middleware\EnsureCompanySubscriptionIsActive;
 use App\Http\Middleware\EnsureNotSegmentHost;
 use App\Http\Middleware\EnsureSegmentHost;
@@ -50,7 +51,7 @@ class AppPanelProvider extends PanelProvider
 
     public function panel(Panel $panel): Panel
     {
-        if ($this->panelId() === 'app') {
+        if (WorkspaceNavigation::usesCompactMenu($this->panelId())) {
             $panel->renderHook(PanelsRenderHook::SIDEBAR_NAV_START, fn (): string => view('filament.app.navigation.menu-search')->render());
         }
 
@@ -131,7 +132,7 @@ class AppPanelProvider extends PanelProvider
     /** @return array<NavigationGroup> */
     protected function workspaceNavigationGroups(): array
     {
-        if ($this->panelId() !== 'app') {
+        if (! WorkspaceNavigation::usesCompactMenu($this->panelId())) {
             return array_map(
                 fn (string $label): NavigationGroup => NavigationGroup::make($label)->collapsed(),
                 [

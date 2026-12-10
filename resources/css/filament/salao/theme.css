@@ -20,6 +20,8 @@
     --salon-border: #efdfd9;
     --salon-sidebar: #fffaf8;
     --salon-sidebar-active: #f7e4ec;
+    --salon-sidebar-dark: #241820;
+    --salon-border-dark: #3a2630;
     --salon-radius: 1.1rem;
     --salon-font-display: Georgia, 'Times New Roman', serif;
     --dashboard-action-border: color-mix(in srgb, var(--salon-primary) 28%, white);
@@ -49,39 +51,35 @@
     backdrop-filter: blur(10px);
 }
 
-.fi-sidebar {
-    background: var(--salon-sidebar);
-    border-inline-end: 1px solid var(--salon-border);
+.fi-panel-salao {
+    --app-nav-surface: var(--salon-sidebar);
+    --app-nav-raised: var(--salon-card);
+    --app-nav-border: var(--salon-border);
+    --app-nav-text: var(--salon-ink);
+    --app-nav-muted: var(--salon-muted);
+    --app-nav-hover: var(--salon-surface-alt);
+    --app-nav-selected: var(--salon-sidebar-active);
+    --app-nav-accent: var(--salon-primary-strong);
+    --app-nav-indicator: var(--salon-primary);
+    --app-nav-shadow: color-mix(in srgb, var(--salon-ink) 25%, transparent);
+    --app-nav-backdrop: color-mix(in srgb, var(--salon-ink) 54%, transparent);
 }
 
-.fi-sidebar-header {
-    background: transparent;
+.fi-panel-salao .fi-sidebar-header {
     box-shadow: none;
-    border-bottom: 1px solid var(--salon-border);
+    border-bottom: 1px solid var(--app-nav-border);
 }
 
-.fi-sidebar-group-label {
-    color: var(--salon-muted);
-    font-size: 0.72rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.fi-sidebar-item-btn {
-    border-radius: 999px;
-}
-
-.fi-sidebar-item-btn:hover {
-    background: var(--salon-surface-alt);
-}
-
-.fi-sidebar-item.fi-active .fi-sidebar-item-btn {
-    background: var(--salon-sidebar-active);
-}
-
-.fi-sidebar-item.fi-active .fi-sidebar-item-label,
-.fi-sidebar-item.fi-active .fi-sidebar-item-icon {
-    color: var(--salon-primary-strong);
+.dark .fi-panel-salao {
+    --app-nav-surface: var(--salon-sidebar-dark);
+    --app-nav-raised: #2e2029;
+    --app-nav-border: var(--salon-border-dark);
+    --app-nav-text: #fff2f6;
+    --app-nav-muted: #dcbcc9;
+    --app-nav-hover: color-mix(in srgb, var(--salon-primary) 20%, var(--app-nav-raised));
+    --app-nav-selected: color-mix(in srgb, var(--salon-primary) 48%, var(--app-nav-raised));
+    --app-nav-accent: color-mix(in srgb, var(--salon-primary) 16%, #fff3f8);
+    --app-nav-indicator: color-mix(in srgb, var(--salon-primary) 45%, #ffc8df);
 }
 
 .fi-header-heading {
@@ -119,11 +117,10 @@
     background: #1d1217;
 }
 
-.dark .fi-sidebar,
 .dark .fi-topbar,
 .dark .fi-topbar-ctn > nav {
-    background: #241820;
-    border-color: #3a2630;
+    background: var(--salon-sidebar-dark);
+    border-color: var(--salon-border-dark);
 }
 
 /* -------------------------------------------------------------------------- */

@@ -73,13 +73,22 @@ class SalonSegmentTest extends TestCase
     public function test_salon_agenda_opens_on_alias_host_without_leaving_that_host(): void
     {
         $alias = 'tabbeleza.tabinfo.com.br';
-        $company = $this->createCompany(['slug' => 'salao-bela', 'business_profile' => CompanyProfile::Salon]);
+        $company = $this->createCompany([
+            'slug' => 'salao-bela',
+            'business_profile' => CompanyProfile::Salon,
+            'enabled_modules' => [CompanyModule::Scheduling->value],
+        ]);
         $user = $this->createCompanyUser($company);
 
         $this->actingAs($user)
             ->get("http://{$alias}/painel/empresa/salao-bela/agenda")
             ->assertOk()
-            ->assertSee('scheduling-calendar', false);
+            ->assertSee('scheduling-calendar', false)
+            ->assertSee('id="app-menu-search-dialog"', false)
+            ->assertSeeInOrder(['data-menu-text="Início ', 'data-menu-text="Agenda ', 'data-menu-text="Clientes '], false)
+            ->assertSee('data-group-label="Gestão da agenda"', false)
+            ->assertSee('href="http://'.$alias.'/painel/empresa/salao-bela/clientes"', false)
+            ->assertDontSee('data-menu-text="Produtos e materiais ', false);
 
         $this->assertSame(
             "http://{$alias}/painel/empresa/salao-bela/agenda",

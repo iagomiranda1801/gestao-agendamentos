@@ -1,4 +1,4 @@
-@php($results = \App\Filament\App\Support\MenuSearch::results())
+@php($results = \App\Filament\App\Support\WorkspaceNavigation::searchResults())
 
 <div
     class="app-menu-search"

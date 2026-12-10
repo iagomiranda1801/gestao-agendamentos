@@ -12,6 +12,7 @@ use App\Filament\App\Resources\Appointments\Concerns\ProvidesExceptionAppointmen
 use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Support\AppointmentSchedulingForm;
 use App\Filament\App\Support\QuickCreateFields;
+use App\Filament\App\Support\WorkspaceNavigation;
 use App\Models\Appointment;
 use App\Models\Client;
 use App\Models\Company;
@@ -73,12 +74,12 @@ class CalendarPage extends Page
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        return Filament::getCurrentPanel()?->getId() === 'app' ? null : parent::getNavigationGroup();
+        return WorkspaceNavigation::usesCompactMenu(Filament::getCurrentPanel()?->getId()) ? null : parent::getNavigationGroup();
     }
 
     public static function getNavigationSort(): ?int
     {
-        return Filament::getCurrentPanel()?->getId() === 'app' ? -1 : parent::getNavigationSort();
+        return WorkspaceNavigation::usesCompactMenu(Filament::getCurrentPanel()?->getId()) ? -1 : parent::getNavigationSort();
     }
 
     public static function canAccess(): bool

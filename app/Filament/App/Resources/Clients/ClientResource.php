@@ -12,6 +12,7 @@ use App\Filament\App\Resources\Clients\Pages\ViewPatientRecord;
 use App\Filament\App\Resources\Clients\RelationManagers\TattooRequestsRelationManager;
 use App\Filament\App\Resources\Clients\Schemas\ClientForm;
 use App\Filament\App\Resources\Clients\Tables\ClientsTable;
+use App\Filament\App\Support\WorkspaceNavigation;
 use App\Models\Client;
 use App\Support\CompanyTerminology;
 use BackedEnum;
@@ -73,12 +74,12 @@ class ClientResource extends Resource
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        return Filament::getCurrentPanel()?->getId() === 'app' ? null : parent::getNavigationGroup();
+        return WorkspaceNavigation::usesCompactMenu(Filament::getCurrentPanel()?->getId()) ? null : parent::getNavigationGroup();
     }
 
     public static function getNavigationSort(): ?int
     {
-        return Filament::getCurrentPanel()?->getId() === 'app' ? 0 : parent::getNavigationSort();
+        return WorkspaceNavigation::usesCompactMenu(Filament::getCurrentPanel()?->getId()) ? 0 : parent::getNavigationSort();
     }
 
     public static function table(Table $table): Table

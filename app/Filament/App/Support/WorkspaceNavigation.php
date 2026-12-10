@@ -2,12 +2,18 @@
 
 namespace App\Filament\App\Support;
 
+use App\Support\Segment;
 use Filament\Navigation\NavigationItem;
 
-class MenuSearch
+class WorkspaceNavigation
 {
+    public static function usesCompactMenu(?string $panelId): bool
+    {
+        return in_array($panelId, [Segment::DEFAULT_PANEL, Segment::panelId('salon')], true);
+    }
+
     /** @return list<array{group: ?string, item: NavigationItem, url: string}> */
-    public static function results(): array
+    public static function searchResults(): array
     {
         $results = [];
 
