@@ -10,12 +10,14 @@ use App\Support\Branding;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Assets\Css;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -49,6 +51,7 @@ class AdminPanelProvider extends PanelProvider
                 Css::make('panel-fixes', resource_path('css/filament-panel-fixes.css')),
             ])
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): string => view('filament.hooks.notification-fallback')->render())
+            ->renderHook(PanelsRenderHook::SIDEBAR_NAV_START, fn (): string => view('filament.app.navigation.menu-search')->render())
             ->discoverResources(in: app_path('Filament/Admin/Resources'), for: 'App\Filament\Admin\Resources')
             ->discoverPages(in: app_path('Filament/Admin/Pages'), for: 'App\Filament\Admin\Pages')
             ->pages([
@@ -74,8 +77,8 @@ class AdminPanelProvider extends PanelProvider
                 AuthenticateAdminPanel::class,
             ])
             ->navigationGroups([
-                'Gestão de Agendamentos',
-                'Operação',
+                NavigationGroup::make('Produtos e preços')->icon(Heroicon::OutlinedCube)->collapsed(),
+                NavigationGroup::make('Operação')->icon(Heroicon::OutlinedWrenchScrewdriver)->collapsed(),
             ])
             ->navigationItems([
                 NavigationItem::make('Horizon')

@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\MultiTenancy;
 
-use App\Enums\CompanyRole;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyProfile;
+use App\Enums\CompanyRole;
 use App\Enums\SubscriptionStatus;
 use App\Filament\Admin\Resources\Companies\Pages\EditCompany;
 use App\Filament\Admin\Resources\Companies\Pages\ListCompanies;
@@ -18,11 +18,24 @@ class AdminPanelAccessTest extends TestCase
 {
     public function test_super_admin_can_access_admin_panel(): void
     {
+        $this->withoutVite();
         $superAdmin = $this->createSuperAdmin();
 
         $this->actingAs($superAdmin)
             ->get('/admin')
-            ->assertOk();
+            ->assertOk()
+            ->assertSee('id="app-menu-search-dialog"', false)
+            ->assertSeeInOrder([
+                'data-menu-text="Dashboard "',
+                'data-menu-text="Empresas "',
+                'data-menu-text="Usuários "',
+                'data-menu-text="Faturas "',
+            ], false)
+            ->assertSee('data-menu-text="Preços dos módulos Produtos e preços"', false)
+            ->assertSee('data-menu-text="Auditoria Operação"', false)
+            ->assertSee('data-menu-text="Horizon Operação"', false)
+            ->assertSee('href="/horizon" target="_blank"', false)
+            ->assertDontSee('data-menu-text="Agenda ', false);
     }
 
     public function test_admin_login_works_on_hosts_other_than_app_url(): void

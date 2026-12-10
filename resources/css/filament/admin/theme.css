@@ -1,18 +1,37 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 @import '../compact-shell.css';
+@import '../app/navigation.css';
 
 @source '../../../../app/Filament/Admin/**/*';
 @source '../../../../resources/views/filament/admin/**/*';
+@source '../../../../resources/views/filament/app/navigation/**/*';
 
 /* Admin identity */
 
-.fi-sidebar {
-    border-inline-end-color: rgb(226 232 240);
-    background: #eff6ff;
+.fi-panel-admin {
+    --admin-header: #061b49;
+    --app-nav-surface: #eff6ff;
+    --app-nav-raised: #fff;
+    --app-nav-border: #e2e8f0;
+    --app-nav-text: #24354f;
+    --app-nav-muted: #52637c;
+    --app-nav-hover: #dbeafe;
+    --app-nav-selected: #dbeafe;
+    --app-nav-accent: #1d4ed8;
+    --app-nav-indicator: #126bff;
 }
 
-.fi-sidebar nav {
-    background: #eff6ff;
+.dark .fi-panel-admin {
+    --admin-header: #04132f;
+    --app-nav-surface: #0b234f;
+    --app-nav-raised: #102a58;
+    --app-nav-border: #294268;
+    --app-nav-text: #e5efff;
+    --app-nav-muted: #afc0da;
+    --app-nav-hover: #173566;
+    --app-nav-selected: #123b78;
+    --app-nav-accent: #bfdbfe;
+    --app-nav-indicator: #60a5fa;
 }
 
 .fi-panel-admin .fi-main-ctn,
@@ -22,8 +41,12 @@
 
 .fi-panel-admin .fi-topbar {
     border-bottom-color: #123b78;
-    background: #061b49;
     color: #fff;
+}
+
+.fi-panel-admin .fi-topbar,
+.fi-panel-admin .fi-main-sidebar .fi-sidebar-header {
+    background: var(--admin-header);
 }
 
 .fi-panel-admin .fi-topbar .fi-icon-btn,
@@ -48,35 +71,9 @@
     background: #0757f8;
 }
 
-.fi-sidebar-nav-item:not(.fi-active) > a:hover {
-    background: #dbeafe;
-    color: #1d4ed8;
-}
-
-.fi-sidebar-nav-item.fi-active > a {
-    box-shadow: inset 3px 0 0 rgb(18 107 255);
-    background: #dbeafe;
-    color: #1d4ed8;
-}
-
-.dark .fi-sidebar,
-.dark .fi-sidebar nav {
-    background: #0b234f;
-}
-
 .dark .fi-panel-admin .fi-main-ctn,
 .dark .fi-panel-admin .fi-main {
     background: #081a38;
-}
-
-.dark .fi-panel-admin .fi-topbar {
-    background: #04132f;
-}
-
-.dark .fi-sidebar-nav-item:not(.fi-active) > a:hover,
-.dark .fi-sidebar-nav-item.fi-active > a {
-    background: #123b78;
-    color: #bfdbfe;
 }
 
 .admin-dashboard-card:hover {

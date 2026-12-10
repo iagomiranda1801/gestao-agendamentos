@@ -26,7 +26,7 @@ class SegmentSettingResource extends Resource
 
     protected static ?string $navigationLabel = 'Produtos';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Gestão de Agendamentos';
+    protected static string|UnitEnum|null $navigationGroup = 'Produtos e preços';
 
     protected static ?int $navigationSort = 4;
 
