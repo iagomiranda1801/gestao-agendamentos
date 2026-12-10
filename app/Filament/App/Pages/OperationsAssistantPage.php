@@ -5,6 +5,7 @@ namespace App\Filament\App\Pages;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
+use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
 use App\Filament\App\Support\AssistantAction;
 use App\Models\Company;
 use App\Services\AI\CompanyAIService;
@@ -47,7 +48,8 @@ class OperationsAssistantPage extends Page
 
         return $company instanceof Company
             && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
-            && (static::allowedActions() !== [] || PointOfSalePage::canGuideSale() || CreateAppointment::canGuideAppointment());
+            && (static::allowedActions() !== [] || PointOfSalePage::canGuideSale()
+                || CreateAppointment::canGuideAppointment() || CreateWhatsAppCampaign::canGuideCampaign());
     }
 
     public function mount(): void
@@ -98,6 +100,16 @@ class OperationsAssistantPage extends Page
                 $this->redirect(PointOfSalePage::saleGuideUrl());
             } else {
                 $this->addError('requestText', 'O guia de venda está disponível para usuários com acesso ao PDV.');
+            }
+
+            return;
+        }
+
+        if ($requestsGuide && preg_match('/\b(?:campanhas?|marketing)\b/', $request) === 1) {
+            if (CreateWhatsAppCampaign::canGuideCampaign()) {
+                $this->redirect(CreateWhatsAppCampaign::campaignGuideUrl());
+            } else {
+                $this->addError('requestText', 'O guia de campanhas está disponível para quem pode criar campanhas no Marketing.');
             }
 
             return;

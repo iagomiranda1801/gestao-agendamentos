@@ -34,6 +34,7 @@ class WhatsAppCampaignForm
                             ->default(WhatsAppCampaignAudience::OptedInActiveClients->value)
                             ->required()
                             ->native(false)
+                            ->extraFieldWrapperAttributes(['id' => 'campaign-guide-audience', 'data-campaign-guide-target' => 'audience'])
                             ->live(),
                         Select::make('selected_client_ids')
                             ->label('Clientes autorizados')
@@ -47,6 +48,7 @@ class WhatsAppCampaignForm
                             ->native(false)
                             ->required(fn (Get $get): bool => $get('audience_type') === WhatsAppCampaignAudience::SelectedClients->value)
                             ->visible(fn (Get $get): bool => $get('audience_type') === WhatsAppCampaignAudience::SelectedClients->value)
+                            ->extraFieldWrapperAttributes(['data-campaign-guide-target' => 'audience'])
                             ->live()
                             ->columnSpanFull(),
                         TextInput::make('inactive_since_days')
@@ -56,7 +58,9 @@ class WhatsAppCampaignForm
                             ->minValue(7)
                             ->maxValue(365)
                             ->default(30)
+                            ->live(onBlur: true)
                             ->required(fn (Get $get): bool => $get('audience_type') === WhatsAppCampaignAudience::InactiveSinceDays->value)
+                            ->extraFieldWrapperAttributes(['data-campaign-guide-target' => 'audience'])
                             ->visible(fn (Get $get): bool => $get('audience_type') === WhatsAppCampaignAudience::InactiveSinceDays->value),
                         Placeholder::make('audience_summary')
                             ->label('Destinatários')
@@ -80,6 +84,7 @@ class WhatsAppCampaignForm
                             ->maxLength(4000)
                             ->required()
                             ->live(debounce: 500)
+                            ->extraFieldWrapperAttributes(['id' => 'campaign-guide-message', 'data-campaign-guide-target' => 'message'])
                             ->columnSpanFull(),
                         FileUpload::make('image_path')
                             ->label('Imagem')
@@ -114,11 +119,14 @@ class WhatsAppCampaignForm
                             ->default(fn (?WhatsAppCampaign $record): string => $record?->scheduled_at ? 'scheduled' : 'now')
                             ->required()
                             ->native(false)
+                            ->extraFieldWrapperAttributes(['id' => 'campaign-guide-delivery', 'data-campaign-guide-target' => 'delivery'])
                             ->live(),
                         DateTimePicker::make('scheduled_at')
                             ->label('Data e hora do envio')
                             ->seconds(false)
                             ->minDate(now())
+                            ->live(onBlur: true)
+                            ->extraFieldWrapperAttributes(['data-campaign-guide-target' => 'delivery'])
                             ->required(fn (Get $get): bool => $get('delivery_type') === 'scheduled')
                             ->visible(fn (Get $get): bool => $get('delivery_type') === 'scheduled'),
                     ])

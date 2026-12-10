@@ -12,7 +12,11 @@
 [data-appointment-guide-step="client"] [data-appointment-guide-target="client"],
 [data-appointment-guide-step="service"] [data-appointment-guide-target="service"],
 [data-appointment-guide-step="time"] [data-appointment-guide-target="time"],
-[data-appointment-guide-step="review"] [data-appointment-guide-target="review"] {
+[data-appointment-guide-step="review"] [data-appointment-guide-target="review"],
+[data-campaign-guide-step="audience"] [data-campaign-guide-target="audience"],
+[data-campaign-guide-step="message"] [data-campaign-guide-target="message"],
+[data-campaign-guide-step="delivery"] [data-campaign-guide-target="delivery"],
+[data-campaign-guide-step="review"] [data-campaign-guide-target="review"] {
     outline: 2px solid var(--primary-500);
     outline-offset: 3px;
     border-radius: 0.5rem;
@@ -22,12 +26,14 @@
     scroll-margin-top: 15rem;
 }
 
-[data-appointment-guide-step] [data-appointment-guide-target] {
+[data-appointment-guide-step] [data-appointment-guide-target],
+[data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review) {
     scroll-margin-top: 5rem;
 }
 
 @media (min-width: 64rem) {
-    [data-appointment-guide-step] [data-appointment-guide-target] {
+    [data-appointment-guide-step] [data-appointment-guide-target],
+    [data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review) {
         scroll-margin-top: 15rem;
     }
 }

@@ -1,20 +1,23 @@
 @php
     use App\Filament\App\Pages\PointOfSalePage;
     use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
+    use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
 
     $actions = $this::allowedActions();
     $selected = collect($actions)->first(fn ($action) => $action->value === $selectedAction);
     $canGuideSale = PointOfSalePage::canGuideSale();
     $canGuideAppointment = CreateAppointment::canGuideAppointment();
+    $canGuideCampaign = CreateWhatsAppCampaign::canGuideCampaign();
     $placeholder = $selected?->example() ?? match (true) {
         $canGuideAppointment => 'Me ensina a fazer um agendamento.',
         $canGuideSale => 'Me ensina a fazer uma venda no PDV.',
+        $canGuideCampaign => 'Me ensina a criar uma campanha de WhatsApp.',
         default => ($actions[0] ?? null)?->example(),
     };
 @endphp
 
 <x-filament-panels::page>
-    @if ($canGuideSale || $canGuideAppointment)
+    @if ($canGuideSale || $canGuideAppointment || $canGuideCampaign)
         <x-filament::section heading="Me guie na tela">
             <div class="space-y-4">
                 @if ($canGuideAppointment)
@@ -35,6 +38,16 @@
                             :href="PointOfSalePage::saleGuideUrl()"
                             :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
                         >Aprender a vender no PDV</x-filament::button>
+                    </div>
+                @endif
+                @if ($canGuideCampaign)
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Escolha o público, escreva a mensagem e configure o envio pelo WhatsApp.</p>
+                        <x-filament::button
+                            tag="a"
+                            :href="CreateWhatsAppCampaign::campaignGuideUrl()"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                        >Aprender a criar campanha</x-filament::button>
                     </div>
                 @endif
             </div>

@@ -12,6 +12,7 @@ use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Products\Pages\CreateProduct;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
+use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
 use App\Livewire\Signup\CompanySignupWizard;
 use App\Models\Client;
 use App\Models\Company;
@@ -123,6 +124,38 @@ class OperationsAssistantTest extends TestCase
             ->call('prepare')
             ->assertHasErrors('requestText');
         Livewire::withQueryParams(['guia' => 'novo-agendamento'])->test(CreateAppointment::class)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_campaign_guide_opens_without_ai_credentials_and_requires_campaign_creation_permission(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $user = $this->createCompanyUser($company);
+        $company->users()->updateExistingPivot($user->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::ManageCampaigns->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+        Http::fake();
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertSee('Aprender a criar campanha')
+            ->assertSeeHtml('href="'.CreateWhatsAppCampaign::campaignGuideUrl().'"')
+            ->set('requestText', 'Como agendar uma campanha de WhatsApp?')
+            ->call('prepare')
+            ->assertRedirect(CreateWhatsAppCampaign::campaignGuideUrl());
+
+        $company->users()->updateExistingPivot($user->id, [
+            'permissions' => [CompanyPermission::SendCampaigns->value, CompanyPermission::CreateClients->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertDontSee('Aprender a criar campanha')
+            ->set('requestText', 'Me ensina a criar uma campanha de marketing.')
+            ->call('prepare')
+            ->assertHasErrors('requestText');
+        Livewire::withQueryParams(['guia' => 'campanha-whatsapp'])->test(CreateWhatsAppCampaign::class)->assertForbidden();
         Http::assertNothingSent();
     }
 

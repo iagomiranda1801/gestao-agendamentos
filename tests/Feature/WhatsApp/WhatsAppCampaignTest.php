@@ -6,12 +6,15 @@ use App\Enums\CompanyModule;
 use App\Enums\WhatsAppCampaignAudience;
 use App\Enums\WhatsAppCampaignRecipientStatus;
 use App\Enums\WhatsAppCampaignStatus;
+use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
+use App\Filament\App\Resources\WhatsAppCampaigns\Pages\ListWhatsAppCampaigns;
 use App\Filament\App\Resources\WhatsAppCampaigns\WhatsAppCampaignResource;
 use App\Jobs\SendWhatsAppCampaignEmailJob;
 use App\Jobs\SendWhatsAppCampaignRecipientJob;
 use App\Jobs\StartScheduledWhatsAppCampaignJob;
 use App\Models\Client;
 use App\Models\CompanySchedulingSetting;
+use App\Models\WhatsAppCampaign;
 use App\Services\Scheduling\CompanySchedulingSettingService;
 use App\Services\WhatsApp\Campaigns\WhatsAppCampaignService;
 use App\Services\WhatsApp\CompanyWhatsAppInstanceService;
@@ -24,11 +27,100 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
 
 class WhatsAppCampaignTest extends TestCase
 {
+    public function test_campaign_guide_reviews_the_audience_message_and_delivery_before_scheduling(): void
+    {
+        Queue::fake();
+        Http::fake();
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+        $recipient = Client::factory()->forCompany($company)->active()->optedInForWhatsAppMarketing()
+            ->create(['name' => 'Ana Teste', 'phone' => '(11) 99999-1200']);
+        Client::factory()->forCompany($company)->active()->create(['phone' => '(11) 99999-1300']);
+
+        Livewire::test(ListWhatsAppCampaigns::class)
+            ->assertActionVisible('campaignGuide')
+            ->assertActionHasUrl('campaignGuide', CreateWhatsAppCampaign::campaignGuideUrl());
+
+        $scheduledAt = now()->addDay()->startOfHour();
+        $page = Livewire::withQueryParams(['guia' => 'campanha-whatsapp'])
+            ->test(CreateWhatsAppCampaign::class)
+            ->assertSee('Passo 1 de 4')
+            ->assertSeeHtml('id="campaign-guide-audience"')
+            ->assertSee('1 cliente autorizado receberá esta mensagem.')
+            ->fillForm(['audience_type' => WhatsAppCampaignAudience::SelectedClients->value])
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 1 de 4')
+            ->fillForm(['selected_client_ids' => [$recipient->id]])
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 2 de 4')
+            ->assertSeeHtml('id="campaign-guide-message"')
+            ->fillForm(['message_template' => 'Olá, {nome}! Temos uma novidade.'])
+            ->assertSee('Olá, Maria! Temos uma novidade.')
+            ->assertSee('Passo 2 de 4')
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 3 de 4')
+            ->assertSeeHtml('id="campaign-guide-delivery"')
+            ->fillForm(['delivery_type' => 'scheduled'])
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 3 de 4')
+            ->fillForm(['scheduled_at' => $scheduledAt->toDateTimeString()])
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 4 de 4')
+            ->assertSeeHtml('id="campaign-guide-review"')
+            ->assertSee('Agendar campanha');
+
+        $this->assertDatabaseEmpty('whatsapp_campaigns');
+        Queue::assertNothingPushed();
+
+        $page->call('create')->assertHasNoFormErrors();
+        $campaign = WhatsAppCampaign::query()->sole();
+        $this->assertSame($company->id, $campaign->company_id);
+        $this->assertSame(WhatsAppCampaignStatus::Scheduled, $campaign->status);
+        $this->assertTrue($scheduledAt->equalTo($campaign->scheduled_at));
+        $this->assertSame($recipient->id, $campaign->recipients()->sole()->client_id);
+        $this->assertContains('Guia concluído. Campanha agendada.', array_column(session()->get('filament.notifications', []), 'title'));
+        Queue::assertPushed(StartScheduledWhatsAppCampaignJob::class);
+        Queue::assertNotPushed(SendWhatsAppCampaignRecipientJob::class);
+        Http::assertNothingSent();
+    }
+
+    public function test_closing_the_campaign_guide_preserves_the_form_and_the_guide_requires_the_assistant_module(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+
+        Livewire::test(CreateWhatsAppCampaign::class)
+            ->fillForm(['message_template' => 'Mensagem de teste.'])
+            ->call('startCampaignGuide')
+            ->assertSee('Passo 1 de 4')
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 2 de 4')
+            ->call('advanceCampaignGuide')
+            ->assertSee('Passo 3 de 4')
+            ->call('advanceCampaignGuide')
+            ->assertSee('Colocar na fila de envio')
+            ->call('closeCampaignGuide')
+            ->assertDontSee('Passo 4 de 4')
+            ->assertFormSet(['message_template' => 'Mensagem de teste.', 'delivery_type' => 'now']);
+        $this->assertDatabaseEmpty('whatsapp_campaigns');
+
+        $company->update(['enabled_modules' => ['marketing']]);
+        $this->authenticateForAppTenant($admin, $company->refresh());
+
+        Livewire::withQueryParams(['guia' => 'campanha-whatsapp'])
+            ->test(CreateWhatsAppCampaign::class)
+            ->assertDontSee('Me guie na tela')
+            ->call('startCampaignGuide')
+            ->assertForbidden();
+    }
+
     public function test_campaign_resource_requires_marketing_module(): void
     {
         $company = $this->createCompany([
