@@ -25,7 +25,7 @@ class ProductService
     {
         return DB::transaction(function () use ($company, $data): Product {
             [$payload, $variants] = $this->extractVariants($data);
-            $payload = $this->preparePayload($payload) + [
+            $payload = $this->preparePayload($company, $payload) + [
                 'is_sellable' => false,
                 'sale_price' => 0,
             ];
@@ -55,7 +55,7 @@ class ProductService
             $this->ensureBelongsToCompany($company, $product);
 
             [$payload, $variants] = $this->extractVariants($data);
-            $payload = $this->preparePayload($payload);
+            $payload = $this->preparePayload($company, $payload);
             $this->applyMenuCategory($company, $payload);
             $this->applyDefaultSalePriceFromVariants($payload, $variants);
 
@@ -167,12 +167,18 @@ class ProductService
         }
     }
 
-    protected function preparePayload(array $data): array
+    protected function preparePayload(Company $company, array $data): array
     {
         unset($data['company_id']);
 
         if (isset($data['type'])) {
             $data['is_sellable'] = $data['type'] === ProductType::Sale->value || $data['type'] === ProductType::Sale;
+            if (! $data['is_sellable']) {
+                $data['available_for_beauty_ai'] = false;
+            }
+        }
+        if (! $company->isSalon()) {
+            unset($data['available_for_beauty_ai']);
         }
 
         return $data;

@@ -15,6 +15,8 @@ use App\Models\Client;
 use App\Models\Company;
 use App\Models\CompanyWhatsAppInstance;
 use App\Models\EvolutionWebhookEvent;
+use App\Models\InventoryBalance;
+use App\Models\Product;
 use App\Models\Professional;
 use App\Models\Service;
 use App\Models\TattooAiConversation;
@@ -100,6 +102,141 @@ class BeautyAIFlowTest extends TestCase
     private function geminiCalls(): int
     {
         return Http::recorded(fn (Request $request) => str_contains($request->url(), 'generateContent'))->count();
+    }
+
+    public function test_whatsapp_product_menu_rechecks_price_and_stock_and_hands_off_the_purchase_to_the_salon(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $company->update(['enabled_modules' => ['scheduling', 'whatsapp', 'stock']]);
+        $admin = $this->createCompanyUser($company);
+        $shampoo = Product::factory()->forCompany($company)->sellable()->create([
+            'name' => 'Shampoo Hidratante', 'sale_price' => '59.90', 'description' => 'Frasco de 250 ml.',
+            'available_for_beauty_ai' => true, 'notes' => 'Compra com fornecedor interno',
+        ]);
+        $balance = InventoryBalance::factory()->forProduct($shampoo)->create(['quantity_on_hand' => '17.0000']);
+        Product::factory()->forCompany($company)->sellable()->create(['name' => 'Shampoo Privado']);
+
+        $flows = app(BeautyFlowService::class);
+        $draft = $flows->draft($company, $admin);
+        $definition = $draft->draft;
+        $definition['options'][] = ['label' => 'Ver produtos', 'destination' => 'products', 'enabled' => true];
+        $definition['openings']['products'] = 'Conheça os produtos que temos no salão.';
+        $flows->save($company, $admin, $definition, $draft->revision, publish: true);
+        $this->fakeAi([]);
+        config(['services.evolution.webhook_token' => 'test-token']);
+
+        $inbound = function (string $id, string $message) use ($instance): string {
+            $this->postJson('/webhooks/evolution?token=test-token', [
+                'event' => 'messages.upsert',
+                'instance' => $instance->instance_name,
+                'data' => [
+                    'key' => ['id' => $id, 'remoteJid' => $this->phone.'@s.whatsapp.net', 'fromMe' => false],
+                    'message' => ['conversation' => $message],
+                ],
+            ])->assertOk();
+
+            return Http::recorded(fn (Request $request) => str_contains($request->url(), '/message/sendText/'))->last()[0]['text'];
+        };
+
+        $this->assertStringContainsString('5. Ver produtos', $inbound('product-menu', 'Oi'));
+        $list = $inbound('product-choice', '5');
+        $this->assertStringContainsString('Conheça os produtos que temos no salão.', $list);
+        $this->assertStringContainsString('Shampoo Hidratante — R$ 59,90', $list);
+        $this->assertStringNotContainsString('Shampoo Privado', $list);
+
+        $reply = $inbound('product-name', 'Quanto custa o Shampoo Hidratante?');
+        $this->assertStringContainsString('Frasco de 250 ml.', $reply);
+        $this->assertStringContainsString('Disponível no estoque do salão.', $reply);
+        $this->assertStringNotContainsString('fornecedor interno', $reply);
+        $this->assertStringNotContainsString('17', $reply);
+
+        $shampoo->update(['sale_price' => '62.50']);
+        $balance->forceFill(['quantity_on_hand' => '0.0000'])->save();
+        $reply = $inbound('product-price-update', 'E o preço?');
+        $this->assertStringContainsString('R$ 62,50', $reply);
+        $this->assertStringContainsString('Esgotado no momento.', $reply);
+        $balance->forceFill(['quantity_on_hand' => '2.0000'])->save();
+
+        $this->assertStringContainsString('combinar a compra de Shampoo Hidratante', $inbound('product-purchase', 'Quero comprar'));
+        $conversation = TattooAiConversation::query()->sole();
+        $this->assertTrue($conversation->human_takeover);
+        $this->assertSame('Shampoo Hidratante', $conversation->collected_data['beauty_purchase_product']);
+        $this->assertSame('Atendimento do salão precisa da equipe', $admin->notifications()->sole()->data['title']);
+        $this->assertSame(0, $this->geminiCalls());
+        $this->assertDatabaseEmpty('sales');
+        $this->assertDatabaseEmpty('orders');
+        $this->assertSame('2.0000', $balance->fresh()->quantity_on_hand);
+
+        $inbound('product-after-handoff', 'Tem shampoo?');
+        $this->assertCount(5, Http::recorded(fn (Request $request) => str_contains($request->url(), '/message/sendText/')));
+        $this->authenticateForAppTenant($admin, $company);
+        $panel = Segment::panelId('salon');
+        $this->get(Segment::baseUrl('salon').parse_url(TattooAiConversationResource::getUrl('view', ['record' => $conversation], panel: $panel), PHP_URL_PATH))
+            ->assertOk()->assertSee('Interesse de compra')->assertSee('Shampoo Hidratante');
+    }
+
+    public function test_whatsapp_product_search_disambiguates_names_and_excludes_unpublished_and_other_company_items(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $company->update(['enabled_modules' => ['scheduling', 'whatsapp', 'stock']]);
+        $other = $this->createSchedulingCompany(['business_profile' => CompanyProfile::Salon]);
+        $published = ['available_for_beauty_ai' => true, 'tracks_stock' => false, 'sale_price' => '39.90'];
+        $oil = Product::factory()->forCompany($company)->sellable()->create($published + ['name' => 'Óleo Capilar Leve']);
+        Product::factory()->forCompany($company)->sellable()->create($published + ['name' => 'Óleo Capilar Nutritivo']);
+        Product::factory()->forCompany($company)->sellable()->inactive()->create($published + ['name' => 'Óleo Capilar Inativo']);
+        Product::factory()->forCompany($company)->consumable()->create($published + ['name' => 'Óleo Capilar de Uso Interno']);
+        Product::factory()->forCompany($other)->sellable()->create($published + ['name' => 'Óleo Capilar de Outro Salão']);
+        $this->fakeAi([]);
+
+        $list = $this->send($company, $instance, 'Vocês vendem óleo capilar?', 'product-similar');
+        $this->assertStringContainsString('Óleo Capilar Leve', $list);
+        $this->assertStringContainsString('Óleo Capilar Nutritivo', $list);
+        $this->assertStringNotContainsString('Inativo', $list);
+        $this->assertStringNotContainsString('Uso Interno', $list);
+        $this->assertStringNotContainsString('Outro Salão', $list);
+
+        $details = $this->send($company, $instance, 'Óleo Capilar Leve', 'product-specific');
+        $this->assertStringContainsString('R$ 39,90', $details);
+        $this->assertStringContainsString('Confirme a disponibilidade com a equipe.', $details);
+        $oil->update(['available_for_beauty_ai' => false]);
+        $this->assertStringContainsString('Não encontrei esse produto', $this->send($company, $instance, 'E o preço?', 'product-hidden-now'));
+        $this->assertStringContainsString('Não encontrei esse produto', $this->send($company, $instance, 'Tem Óleo Capilar de Outro Salão?', 'product-foreign'));
+        $this->assertStringContainsString('R$ 80,00', $this->send($company, $instance, 'Quanto custa o corte feminino?', 'product-still-serves'));
+        $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_beauty_flow_editor_previews_five_published_stock_products_without_enabling_the_menu_by_default(): void
+    {
+        [$company] = $this->setupBeauty();
+        $company->update(['enabled_modules' => ['scheduling', 'whatsapp', 'stock']]);
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+        $this->fakeAi([]);
+
+        foreach (range(1, 6) as $number) {
+            Product::factory()->forCompany($company)->sellable()->create([
+                'name' => "Máscara Teste {$number}", 'available_for_beauty_ai' => true, 'sale_price' => '32.90',
+            ]);
+        }
+
+        $definition = BeautyFlowDefinition::defaults();
+        $this->assertStringNotContainsString('Ver produtos', BeautyFlowDefinition::menu($definition));
+        $definition['options'][] = ['label' => 'Ver produtos', 'destination' => 'products', 'enabled' => true];
+
+        Livewire::test(BeautyAiFlowPage::class)
+            ->fillForm(['options' => $definition['options']])
+            ->set('previewInput', '5')
+            ->call('simulate')
+            ->assertHasNoErrors()
+            ->assertSee('5. Ver produtos')
+            ->assertSee('Máscara Teste 5')
+            ->assertDontSee('Máscara Teste 6')
+            ->call('save', true)
+            ->assertHasNoErrors();
+
+        $this->assertSame('products', BeautyFlowDefinition::selection(app(BeautyFlowService::class)->published($company), '5'));
+        $this->assertDatabaseEmpty('tattoo_ai_messages');
+        Http::assertNothingSent();
     }
 
     public function test_phrase_is_not_used_as_name_and_real_name_registers_client(): void

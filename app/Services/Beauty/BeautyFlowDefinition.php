@@ -13,6 +13,7 @@ class BeautyFlowDefinition
     public const DESTINATIONS = [
         'aftercare' => 'Dúvida sobre procedimento já feito',
         'information' => 'Informações sobre procedimentos',
+        'products' => 'Produtos',
         'booking' => 'Agendamento',
         'other' => 'Outro assunto',
         'reception' => 'Recepção',
@@ -22,6 +23,7 @@ class BeautyFlowDefinition
     public const OPENINGS = [
         'aftercare' => 'Me conta qual foi o procedimento e o que aconteceu?',
         'information' => 'Claro! Sobre qual procedimento você quer saber?',
+        'products' => 'Posso te mostrar os produtos do salão.',
         'booking' => 'Claro, vamos ver um horário pra você! Qual procedimento você quer agendar?',
         'other' => 'Claro, me conta. Sobre o que você quer falar?',
         'reception' => 'Vou chamar a recepção pra te ajudar.',

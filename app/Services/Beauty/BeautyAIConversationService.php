@@ -57,6 +57,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         protected CompanySchedulingSettingService $settings,
         protected CompanyBusinessHoursService $businessHours,
         protected AppointmentSnapshotResolver $snapshots,
+        protected BeautyProductCatalog $products,
     ) {}
 
     protected function handoffPrefixes(): array
@@ -158,7 +159,25 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
                 skipReason: 'outside_salon');
         }
 
-        $route = $serviceChoice !== null ? $picker['route'] : ($choice ?? BeautyFlowDefinition::directDestination($text));
+        $direct = BeautyFlowDefinition::directDestination($text);
+        $productContext = $data['beauty_product_context'] ?? [];
+        $lastProduct = ($productContext['expires_at'] ?? 0) > now()->timestamp ? ($productContext['id'] ?? null) : null;
+        $shopping = (bool) preg_match('/\b(?:comprar|encomendar|vendem|em estoque|ver produtos)\b/', $normalized);
+        $canConsultProducts = ($match->isEmpty() && $current !== 'aftercare') || $shopping;
+        if ($choice === 'products'
+            || ($choice === null && $serviceChoice === null && ! $bookingAnswer
+                && ! in_array($direct, ['booking', 'reschedule', 'reception', 'aftercare', 'other'], true)
+                && $canConsultProducts)) {
+            $productReply = $this->products->reply(
+                $company, $text, $lastProduct,
+                opening: $choice === 'products' ? BeautyFlowDefinition::opening($definition, 'products') : null,
+            );
+            if ($productReply !== null) {
+                return ['route' => 'products', 'product_reply' => $productReply];
+            }
+        }
+
+        $route = $serviceChoice !== null ? $picker['route'] : ($choice ?? $direct);
         $topic = $serviceChoice !== null ? ($picker['topic'] ?? null) : ($route === 'information' ? $this->informationTopic($normalized, $services) : null);
         if ($serviceChoice === null && ! $bookingAnswer && in_array($route ?? $current, [null, 'booking', 'information'], true)) {
             $group = $this->matchingServiceGroup($definition, $text, $match);
@@ -214,6 +233,12 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $inferred = ($response['scope'] ?? null) === 'salon' ? ($response['intent'] ?? null) : null;
         if (! $bookingAnswer && ! $confirmedRoute && $inferred === 'appointment_lookup') {
             return ['route' => 'appointment_lookup', 'definition' => $definition];
+        }
+        if (! $bookingAnswer && ! $confirmedRoute && $inferred === 'products' && $canConsultProducts) {
+            return ['route' => 'products', 'product_reply' => $this->products->reply($company, $text, $lastProduct, classified: true)];
+        }
+        if ($inferred === 'products') {
+            $inferred = null;
         }
         if (! $confirmedRoute && (! is_string($inferred) || ! isset(BeautyFlowDefinition::DESTINATIONS[$inferred]))) {
             $route = null;
@@ -370,6 +395,11 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
 
     protected function curatedReply(TattooAiConversation $conversation, TattooAiMessage $message, array $admission): ?string
     {
+        $data = $conversation->collected_data ?: [];
+        if (($admission['route'] ?? null) !== 'products' && (isset($data['beauty_product_context']) || isset($data['beauty_purchase_product']))) {
+            unset($data['beauty_product_context'], $data['beauty_purchase_product']);
+            $conversation->update(['collected_data' => $data]);
+        }
         $reply = $this->process($conversation, $message, $admission);
         if ($reply !== null && $conversation->human_takeover) {
             $conversation->update(['collected_data' => array_replace($conversation->collected_data ?: [], [
@@ -397,6 +427,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $data = $conversation->collected_data ?: [];
         $route = $admission['route'] ?? 'booking';
         $definition = $admission['definition'] ?? BeautyFlowDefinition::defaults();
+        if ($route === 'products') {
+            return $this->productReply($conversation, $data, $admission['product_reply']);
+        }
         if ($route === 'appointment_lookup') {
             try {
                 return app(BeautyAppointmentLookup::class)->reply($conversation, $text, $definition)
@@ -603,6 +636,23 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
 
         return $this->prefixed($conversation, $greeting, $this->nextStep($conversation, $data, $services));
+    }
+
+    /** @param array{text: string, product_id: ?int, purchase_name: ?string} $reply */
+    private function productReply(TattooAiConversation $conversation, array $data, array $reply): string
+    {
+        unset($data['beauty_product_context'], $data['beauty_purchase_product']);
+        if ($reply['product_id'] !== null) {
+            $data['beauty_product_context'] = ['id' => $reply['product_id'], 'expires_at' => now()->addMinutes(30)->timestamp];
+        }
+        if ($reply['purchase_name'] !== null) {
+            $data['beauty_purchase_product'] = $reply['purchase_name'];
+        }
+        $conversation->update(['collected_data' => $data]);
+
+        return $reply['purchase_name'] !== null
+            ? $this->handoff($conversation, $reply['text'])
+            : $reply['text'];
     }
 
     private function servicePickerReply(TattooAiConversation $conversation, array $data, array $options, string $route,
@@ -1065,7 +1115,8 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
             .'Quem calcula horários, preços e confirma agendamentos é o sistema. Retorne JSON com scope, intent, action, details e reply. '
             .'scope é salon somente quando a mensagem atual trata de um assunto do salão ou responde à etapa ativa de forma evidente, outside quando é alheia, uncertain quando não dá para saber. '
             .'Nunca classifique assunto fora do salão como salon só porque há atendimento anterior. Em outside ou uncertain deixe intent, action e reply vazios. '
-            .'intent em salon deve ser aftercare (procedimento já feito), information (dúvidas sobre o salão e serviços), booking (agendar ou continuar agendamento), appointment_lookup (consultar o dia ou horário de um agendamento já feito), reception (falar com a equipe) ou reschedule (remarcar/cancelar). '
+            .'intent em salon deve ser aftercare (procedimento já feito), information (dúvidas sobre o salão e serviços), products (consulta ou compra de produtos de venda do salão), booking (agendar ou continuar agendamento), appointment_lookup (consultar o dia ou horário de um agendamento já feito), reception (falar com a equipe) ou reschedule (remarcar/cancelar). '
+            .'Para products, use action info. O sistema consulta os produtos, preços e disponibilidade. Não escreva resposta comercial no reply. '
             .'Em aftercare use info com info_topic other somente quando reply for um trecho literal das orientações do salão aplicável à dúvida. Sintomas preocupantes, reclamações ou falta de orientação exigem handoff. '
             .'Actions: ask (conversar ou esclarecer, por exemplo quando o serviço pedido é ambíguo), save_details (a cliente informou nome, serviço, profissional, dia ou período), '
             .'choose_slot (escolheu um dos offered_slots), confirm (confirmou o agendamento quando awaiting_confirmation é true), '

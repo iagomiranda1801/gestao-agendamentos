@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Beauty\BeautyAppointmentLookup;
 use App\Services\Beauty\BeautyFlowDefinition;
 use App\Services\Beauty\BeautyFlowService;
+use App\Services\Beauty\BeautyProductCatalog;
 use App\Services\Beauty\BeautyServiceMenu;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -76,14 +77,16 @@ class BeautyAiFlowPage extends Page
         }
 
         return $schema->statePath('data')->components([
-            Section::make('Menu inicial')->schema([
-                Textarea::make('greeting')->label('Saudação')->required()->rows(2)->maxLength(300),
-                Repeater::make('options')->label('Opções do menu')->schema([
-                    TextInput::make('label')->label('Texto no WhatsApp')->required()->maxLength(120),
-                    Select::make('destination')->label('Destino')->options(BeautyFlowDefinition::DESTINATIONS)->required(),
-                    Toggle::make('enabled')->label('Ativa')->default(true),
-                ])->minItems(1)->maxItems(9)->reorderableWithButtons()->columns(3)->addActionLabel('Adicionar opção'),
-            ]),
+            Section::make('Menu inicial')
+                ->description('Use o destino Produtos para oferecer no menu os itens liberados em Estoque → Produtos.')
+                ->schema([
+                    Textarea::make('greeting')->label('Saudação')->required()->rows(2)->maxLength(300),
+                    Repeater::make('options')->label('Opções do menu')->schema([
+                        TextInput::make('label')->label('Texto no WhatsApp')->required()->maxLength(120),
+                        Select::make('destination')->label('Destino')->options(BeautyFlowDefinition::DESTINATIONS)->required(),
+                        Toggle::make('enabled')->label('Ativa')->default(true),
+                    ])->minItems(1)->maxItems(9)->reorderableWithButtons()->columns(3)->addActionLabel('Adicionar opção'),
+                ]),
             Section::make('Serviços apresentados no WhatsApp')->schema([
                 Repeater::make('services')->label('Lista de serviços')->schema([
                     Hidden::make('category'),
@@ -117,10 +120,18 @@ class BeautyAiFlowPage extends Page
         $definition = BeautyFlowDefinition::validate($this->form->getState(), Filament::getTenant());
         $this->previewMenu = BeautyFlowDefinition::menu($definition);
         $input = trim($this->previewInput);
-        $destination = BeautyFlowDefinition::selection($definition, $input)
-            ?? BeautyFlowDefinition::directDestination($input);
+        $choice = BeautyFlowDefinition::selection($definition, $input);
+        $destination = $choice ?? BeautyFlowDefinition::directDestination($input);
+        $products = $choice === 'products' || ($choice === null && BeautyProductCatalog::explicitlyRequested($input)
+            && in_array($destination, [null, 'information'], true))
+            ? app(BeautyProductCatalog::class)->reply(
+                Filament::getTenant(), $input,
+                opening: $choice === 'products' ? BeautyFlowDefinition::opening($definition, 'products') : null,
+            )
+            : null;
         $this->previewReply = match (true) {
             BeautyAppointmentLookup::requested($input, $definition) => 'A IA consulta os horários vinculados ao WhatsApp da cliente.',
+            $products !== null => $products['text'],
             in_array($destination, ['information', 'booking'], true) => BeautyFlowDefinition::opening($definition, $destination)
                 ."\n\n".implode("\n", BeautyServiceMenu::labels($definition)),
             $destination !== null => BeautyFlowDefinition::opening($definition, $destination),

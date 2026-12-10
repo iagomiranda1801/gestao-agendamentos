@@ -106,6 +106,9 @@
                     <div><dt>Status</dt><dd>{{ TattooAiConversation::statusLabel($conversation->status) }}</dd></div>
                     <div><dt>Última interação</dt><dd>{{ $conversation->last_interaction_at?->timezone($timezone)->format('d/m/Y H:i') ?: '—' }}</dd></div>
                     <div><dt>Profissional</dt><dd>{{ $request?->professional?->name ?: ($conversation->professional?->name ?: 'Ainda não atribuído') }}</dd></div>
+                    @if ($conversation->company->isSalon() && $conversation->human_takeover && filled($collected['beauty_purchase_product'] ?? null))
+                        <div><dt>Interesse de compra</dt><dd>{{ $collected['beauty_purchase_product'] }}</dd></div>
+                    @endif
                 </dl>
                 @if ($conversation->client)
                     <a class="tattoo-chat-detail-link" href="{{ ClientResource::getUrl('edit', ['record' => $conversation->client]) }}">Abrir cadastro do cliente</a>

@@ -3,7 +3,9 @@
 namespace Tests\Feature\Products;
 
 use App\Enums\CompanyRole;
+use App\Enums\CompanyProfile;
 use App\Enums\ProductType;
+use App\Filament\App\Resources\Products\Pages\EditProduct;
 use App\Filament\App\Resources\Products\Pages\ListProducts;
 use App\Filament\App\Resources\Products\ProductResource;
 use App\Models\MeasurementUnit;
@@ -54,6 +56,28 @@ class ProductResourceTest extends TestCase
             ->assertSee('10,00')
             ->assertDontSee('10,000000')
             ->assertDontSee('1,0000');
+    }
+
+    public function test_salon_can_opt_in_and_out_of_the_beauty_ai_catalog_from_the_stock_product_form(): void
+    {
+        $company = $this->createCompany(['business_profile' => CompanyProfile::Salon]);
+        $admin = $this->createCompanyUser($company);
+        $product = Product::factory()->forCompany($company)->sellable()->create();
+        $this->assertFalse($product->fresh()->available_for_beauty_ai);
+        $this->authenticateForAppTenant($admin, $company);
+
+        Livewire::test(EditProduct::class, ['record' => $product->id])
+            ->assertSee('Mostrar no atendimento por IA')
+            ->fillForm(['available_for_beauty_ai' => true])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertTrue($product->fresh()->available_for_beauty_ai);
+
+        Livewire::test(EditProduct::class, ['record' => $product->id])
+            ->fillForm(['available_for_beauty_ai' => false])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertFalse($product->fresh()->available_for_beauty_ai);
     }
 
     public function test_manager_can_list_products(): void

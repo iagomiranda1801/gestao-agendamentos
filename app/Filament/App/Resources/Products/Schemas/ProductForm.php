@@ -122,6 +122,12 @@ class ProductForm
                         Toggle::make('is_active')
                             ->label('Produto ativo')
                             ->default(true),
+                        Toggle::make('available_for_beauty_ai')
+                            ->label('Mostrar no atendimento por IA')
+                            ->helperText('A IA do Beleza poderá informar o nome, a descrição, o preço e a disponibilidade deste produto no WhatsApp enquanto ele estiver ativo.')
+                            ->default(false)
+                            ->visible(fn (Get $get): bool => Filament::getTenant()?->isSalon() === true
+                                && $get('type') === ProductType::Sale->value),
                     ])
                     ->columns(2),
                 Section::make('Cardápio online')
