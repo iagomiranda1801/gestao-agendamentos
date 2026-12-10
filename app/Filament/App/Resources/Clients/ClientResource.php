@@ -15,6 +15,7 @@ use App\Filament\App\Resources\Clients\Tables\ClientsTable;
 use App\Models\Client;
 use App\Support\CompanyTerminology;
 use BackedEnum;
+use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -68,6 +69,16 @@ class ClientResource extends Resource
     public static function getNavigationLabel(): string
     {
         return CompanyTerminology::client(plural: true);
+    }
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return Filament::getCurrentPanel()?->getId() === 'app' ? null : parent::getNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return Filament::getCurrentPanel()?->getId() === 'app' ? 0 : parent::getNavigationSort();
     }
 
     public static function table(Table $table): Table

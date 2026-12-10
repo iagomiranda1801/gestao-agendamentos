@@ -71,6 +71,16 @@ class CalendarPage extends Page
 
     public ?string $filterStatus = null;
 
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return Filament::getCurrentPanel()?->getId() === 'app' ? null : parent::getNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return Filament::getCurrentPanel()?->getId() === 'app' ? -1 : parent::getNavigationSort();
+    }
+
     public static function canAccess(): bool
     {
         if (! static::tenantHasRequiredModule()) {

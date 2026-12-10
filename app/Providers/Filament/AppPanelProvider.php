@@ -21,6 +21,7 @@ use Filament\PanelProvider;
 use Filament\Support\Assets\Css;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -49,6 +50,10 @@ class AppPanelProvider extends PanelProvider
 
     public function panel(Panel $panel): Panel
     {
+        if ($this->panelId() === 'app') {
+            $panel->renderHook(PanelsRenderHook::SIDEBAR_NAV_START, fn (): string => view('filament.app.navigation.menu-search')->render());
+        }
+
         return $panel
             ->id($this->panelId())
             ->path($this->panelPath())
@@ -86,20 +91,7 @@ class AppPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): string => view('filament.hooks.notification-fallback')->render())
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn (): string => view('filament.hooks.app-login-signup-link')->render())
             ->renderHook(PanelsRenderHook::BODY_START, fn (): string => view('filament.hooks.trial-banner')->render())
-            ->navigationGroups([
-                NavigationGroup::make('Cadastros')->collapsed(),
-                NavigationGroup::make('Clínico')->collapsed(),
-                NavigationGroup::make('Agenda')->collapsed(),
-                NavigationGroup::make('Estoque')->collapsed(),
-                NavigationGroup::make('Financeiro')->collapsed(),
-                NavigationGroup::make('Caixa')->collapsed(),
-                NavigationGroup::make('Marketing')->collapsed(),
-                NavigationGroup::make('WhatsApp')->collapsed(),
-                NavigationGroup::make('Atendimento com IA')->collapsed(),
-                NavigationGroup::make('Pedidos')->collapsed(),
-                NavigationGroup::make('Relatórios')->collapsed(),
-                NavigationGroup::make('Configurações')->collapsed(),
-            ])
+            ->navigationGroups($this->workspaceNavigationGroups())
             ->collapsibleNavigationGroups()
             ->databaseNotifications()
             ->tenant(Company::class, slugAttribute: 'slug')
@@ -134,5 +126,36 @@ class AppPanelProvider extends PanelProvider
                 RedirectToSegmentPanel::class,
                 EnsureCompanySubscriptionIsActive::class,
             ], isPersistent: true);
+    }
+
+    /** @return array<NavigationGroup> */
+    protected function workspaceNavigationGroups(): array
+    {
+        if ($this->panelId() !== 'app') {
+            return array_map(
+                fn (string $label): NavigationGroup => NavigationGroup::make($label)->collapsed(),
+                [
+                    'Cadastros', 'Clínico', 'Agenda', 'Estoque', 'Financeiro', 'Caixa',
+                    'Marketing', 'WhatsApp', 'Atendimento com IA', 'Pedidos', 'Relatórios', 'Configurações',
+                ],
+            );
+        }
+
+        return [
+            'Agenda' => NavigationGroup::make('Gestão da agenda')->icon(Heroicon::OutlinedCalendarDays)->collapsed(),
+            'Cadastros' => NavigationGroup::make('Cadastros')->icon(Heroicon::OutlinedIdentification)->collapsed(),
+            'Clínico' => NavigationGroup::make('Clínico')->icon(Heroicon::OutlinedClipboardDocumentList)->collapsed(),
+            'Pedidos' => NavigationGroup::make('Pedidos')->icon(Heroicon::OutlinedShoppingBag)->collapsed(),
+            'Vendas' => NavigationGroup::make('Vendas')->icon(Heroicon::OutlinedShoppingCart)->collapsed(),
+            'Estoque' => NavigationGroup::make('Estoque')->icon(Heroicon::OutlinedArchiveBox)->collapsed(),
+            'Caixa' => NavigationGroup::make('Caixa')->icon(Heroicon::OutlinedBanknotes)->collapsed(),
+            'Financeiro' => NavigationGroup::make('Financeiro')->icon(Heroicon::OutlinedCurrencyDollar)->collapsed(),
+            'WhatsApp' => NavigationGroup::make('WhatsApp')->icon(Heroicon::OutlinedChatBubbleLeftRight)->collapsed(),
+            'Atendimento com IA' => NavigationGroup::make('Atendimento com IA')->icon(Heroicon::OutlinedSparkles)->collapsed(),
+            'Marketing' => NavigationGroup::make('Marketing')->icon(Heroicon::OutlinedMegaphone)->collapsed(),
+            'Assistência técnica' => NavigationGroup::make('Assistência técnica')->icon(Heroicon::OutlinedWrenchScrewdriver)->collapsed(),
+            'Relatórios' => NavigationGroup::make('Relatórios')->icon(Heroicon::OutlinedChartBar)->collapsed(),
+            'Configurações' => NavigationGroup::make('Configurações')->icon(Heroicon::OutlinedCog6Tooth)->collapsed(),
+        ];
     }
 }
