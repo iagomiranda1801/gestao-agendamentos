@@ -10,6 +10,17 @@ use Illuminate\Validation\ValidationException;
 
 class BeautyFlowDefinition
 {
+    public const BOOKING_AUTOMATIC = 'automatic';
+
+    public const BOOKING_TEAM = 'team';
+
+    public const BOOKING_MODES = [
+        self::BOOKING_AUTOMATIC => 'Agendar automaticamente',
+        self::BOOKING_TEAM => 'Encaminhar para a equipe',
+    ];
+
+    public const BOOKING_HANDOFF = 'Beleza, vou chamar a equipe do salão pra conferir os horários com você.';
+
     public const DESTINATIONS = [
         'aftercare' => 'Dúvida sobre procedimento já feito',
         'information' => 'Informações sobre procedimentos',
@@ -42,12 +53,13 @@ class BeautyFlowDefinition
             ],
             'openings' => self::OPENINGS,
             'services' => BeautyServiceMenu::defaults(),
+            'booking_mode' => self::BOOKING_AUTOMATIC,
         ];
     }
 
     public static function validate(array $definition, Company $company): array
     {
-        $definition += ['services' => BeautyServiceMenu::defaults()];
+        $definition = self::withDefaults($definition);
         $definition = Validator::make(['data' => $definition], [
             'data.greeting' => ['required', 'string', 'max:300'],
             'data.options' => ['required', 'array', 'min:1', 'max:9'],
@@ -57,6 +69,7 @@ class BeautyFlowDefinition
             'data.options.*.enabled' => ['required', 'boolean'],
             'data.openings' => ['required', 'array:'.implode(',', array_keys(self::DESTINATIONS))],
             'data.openings.*' => ['nullable', 'string', 'max:400'],
+            'data.booking_mode' => ['required', Rule::in(array_keys(self::BOOKING_MODES))],
             'data.services' => ['required', 'array', 'min:1', 'max:9'],
             'data.services.*' => ['array:label,category,service_ids'],
             'data.services.*.label' => ['required', 'string', 'max:120'],
@@ -78,6 +91,14 @@ class BeautyFlowDefinition
         }
 
         return $definition;
+    }
+
+    public static function withDefaults(array $definition): array
+    {
+        return $definition + [
+            'services' => BeautyServiceMenu::defaults(),
+            'booking_mode' => self::BOOKING_AUTOMATIC,
+        ];
     }
 
     public static function menu(array $definition): string
@@ -120,9 +141,14 @@ class BeautyFlowDefinition
             (bool) preg_match('/\b(ja fiz (?:um |o )?procedimento|pos[- ]procedimento|cuidados (?:apos|depois do procedimento))\b/', $text) => 'aftercare',
             (bool) preg_match('/\b(outro assunto|outra coisa)\b/', $text) && str_word_count($text) <= 7 => 'other',
             (bool) preg_match('/\b(quanto custa|quanto (?:e|fica|tempo dura)|duracao|precos?|valores?|como funciona|saber mais|quero entender|informacoes? (?:sobre|do|da|dos|das)|(?:que|quais(?: (?:os|sao os))?) (?:servicos|procedimentos)|o que (?:voces|vcs|vc|voce) (?:faz|fazem)|horario de funcionamento|(?:abrem?|fecham?) que horas|que horas (?:abrem?|fecham?)|endereco|onde (?:fica|ficam)|localizacao|pix|cartao|pagamento|estacionamento)\b/', $text) => 'information',
-            (bool) preg_match('/\b(agendar|agendamento|reservar|marcar|tem horario|tem vaga)\b/', $text) => 'booking',
+            (bool) preg_match('/\b(agendar|agendamento|reservar|marcar)\b/', $text) || self::asksForAvailability($text) => 'booking',
             default => null,
         };
+    }
+
+    public static function asksForAvailability(string $text): bool
+    {
+        return (bool) preg_match('/\b(?:(?:tem|teria) (?:um |algum |alguma )?(?:horarios?|vagas?|disponibilidade)|(?:quais|alguns?) horarios livres|encaixe)\b/', self::normalize($text));
     }
 
     private static function options(array $definition): array

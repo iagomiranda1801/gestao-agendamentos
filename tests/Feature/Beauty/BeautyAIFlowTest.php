@@ -9,6 +9,7 @@ use App\Enums\CompanyRole;
 use App\Filament\App\Pages\BeautyAiFlowPage;
 use App\Filament\App\Resources\TattooAiConversations\TattooAiConversationResource;
 use App\Jobs\HandleWhatsAppInboundMessageJob;
+use App\Jobs\SendWhatsAppAIReplyJob;
 use App\Models\Appointment;
 use App\Models\BeautyAiFlow;
 use App\Models\Client;
@@ -28,6 +29,7 @@ use App\Services\Beauty\BeautyInboundEnvelope;
 use App\Services\Beauty\BeautyServiceMenu;
 use App\Services\PublicBooking\OnlineBookingCatalogService;
 use App\Services\PublicBooking\OnlineBookingService;
+use App\Services\WhatsApp\Audio\AudioTranscription;
 use App\Services\WhatsApp\WhatsAppHumanTakeover;
 use App\Support\CompanyDateTime;
 use App\Support\Segment;
@@ -38,6 +40,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 use Tests\Concerns\CreatesPublicBookingFixtures;
 use Tests\Concerns\CreatesSchedulingFixtures;
@@ -445,6 +448,72 @@ class BeautyAIFlowTest extends TestCase
         $reply = $this->send($company, $instance, 'Já fiz um procedimento e tenho uma dúvida', 'menu-4');
         $this->assertSame('Qual foi o procedimento?', $reply);
         $this->assertSame(0, $this->geminiCalls());
+    }
+
+    public function test_published_team_mode_keeps_answering_questions_and_routes_the_old_menu_and_audio_to_the_team(): void
+    {
+        [$company, $instance] = $this->setupBeauty();
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+        $this->fakeAi([]);
+
+        $this->send($company, $instance, 'Oi', 'team-menu');
+        $page = Livewire::test(BeautyAiFlowPage::class)
+            ->assertSee('Encaminhar para a equipe')
+            ->set('data.booking_mode', BeautyFlowDefinition::BOOKING_TEAM)
+            ->set('previewInput', '3')
+            ->call('simulate')
+            ->assertHasNoErrors()
+            ->assertSet('previewReply', BeautyFlowDefinition::BOOKING_HANDOFF)
+            ->call('save');
+        $this->assertFalse(app(BeautyFlowService::class)->requiresTeamForBooking($company));
+        $page->call('save', true)->assertHasNoErrors();
+
+        $this->assertSame(BeautyFlowDefinition::BOOKING_HANDOFF, $this->send($company, $instance, '3', 'team-choice'));
+        $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => 'reply:team-choice', 'status' => 'sent']);
+
+        $this->phone = '5511988887766';
+        $this->assertStringContainsString('Corte feminino fica R$ 80,00',
+            $this->send($company, $instance, 'Quanto custa o corte feminino?', 'team-price'));
+        $audio = AudioTranscription::ok('Tem algum horário hoje?', 'test', null, null);
+        app(BeautyAIConversationService::class)->handle($company, $instance, $this->phone.'@s.whatsapp.net',
+            $this->phone, $audio->text, 'team-audio', 'audio/ogg', audio: $audio);
+        $this->assertDatabaseHas('tattoo_ai_messages', ['provider_message_id' => 'team-audio', 'source' => 'audio']);
+        $this->assertDatabaseHas('tattoo_ai_messages', [
+            'provider_message_id' => 'reply:team-audio', 'body' => BeautyFlowDefinition::BOOKING_HANDOFF, 'status' => 'sent',
+        ]);
+        $this->assertSame(0, $this->geminiCalls());
+        $this->assertDatabaseCount('appointments', 0);
+        $this->assertSame(2, $admin->notifications()->count());
+    }
+
+    public function test_publishing_team_mode_suppresses_a_queued_offer_and_blocks_a_pending_confirmation(): void
+    {
+        [$company, $instance, $service] = $this->setupBeauty();
+        $admin = $this->createCompanyUser($company);
+        $this->fakeAi([
+            ['action' => 'save_details', 'details' => ['name' => 'Ana', 'service_id' => $service->id]],
+        ]);
+        $this->send($company, $instance, 'Sou a Ana, quero um corte', 'team-start');
+        Queue::fake([SendWhatsAppAIReplyJob::class]);
+        config(['services.evolution.ai_reply_delay' => ['min_seconds' => 5, 'max_seconds' => 5]]);
+        $reply = $this->send($company, $instance, '1', 'team-slot');
+        $this->assertStringContainsString('Posso confirmar?', $reply);
+        $pending = TattooAiMessage::query()->where('provider_message_id', 'reply:team-slot')->sole();
+        $this->assertSame('pending', $pending->status);
+
+        $definition = BeautyFlowDefinition::defaults();
+        $definition['booking_mode'] = BeautyFlowDefinition::BOOKING_TEAM;
+        app(BeautyFlowService::class)->save($company, $admin, $definition, 1, publish: true);
+        $this->assertSame('suppressed', app(BeautyAIConversationService::class)->deliver($pending->id));
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'sendText')
+            && str_contains($request['text'], 'Posso confirmar?'));
+
+        config(['services.evolution.ai_reply_delay' => ['min_seconds' => 0, 'max_seconds' => 0]]);
+        $reply = $this->send($company, $instance, 'Pode confirmar', 'team-confirm');
+        $this->assertSame(BeautyFlowDefinition::BOOKING_HANDOFF, $reply);
+        $this->assertSame('human_takeover', TattooAiConversation::query()->sole()->status);
+        $this->assertDatabaseCount('appointments', 0);
     }
 
     public function test_a_legacy_greeting_that_asked_for_a_name_can_open_the_new_menu(): void

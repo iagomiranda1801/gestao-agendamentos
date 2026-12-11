@@ -13,6 +13,7 @@ use App\Services\Scheduling\CompanySchedulingSettingService;
 use App\Support\CompanyDateTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Horários e agendamentos da IA de estética/salão. Usa exatamente os mesmos
@@ -107,7 +108,7 @@ class BeautyAISchedulingService
     public function book(Company $company, Service $service, int $professionalId, string $slot, string $name,
         string $phone, ?string $email, string $idempotencyUuid): OnlineBookingResult
     {
-        return $this->booking->create(new OnlineBookingData(
+        $data = new OnlineBookingData(
             company: $company,
             serviceId: (int) $service->id,
             professionalId: $professionalId,
@@ -121,7 +122,15 @@ class BeautyAISchedulingService
             termsAccepted: true,
             honeypot: null,
             formStartedAt: CarbonImmutable::now()->subSeconds(30),
-        ));
+        );
+
+        return DB::transaction(function () use ($company, $data): OnlineBookingResult {
+            // A publicação usa um bloqueio exclusivo no mesmo salão.
+            Company::query()->whereKey($company->id)->sharedLock()->firstOrFail();
+            abort_if(app(BeautyFlowService::class)->requiresTeamForBooking($company), 403);
+
+            return $this->booking->create($data);
+        });
     }
 
     public function label(Company $company, CarbonImmutable $slot): string

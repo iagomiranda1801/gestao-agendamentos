@@ -70,6 +70,16 @@ abstract class WhatsAppAIConversationService
         return $this->process($conversation, $message);
     }
 
+    protected function outboundReplyAttributes(TattooAiConversation $conversation, array $admission): array
+    {
+        return [];
+    }
+
+    protected function shouldSuppressReply(TattooAiConversation $conversation, TattooAiMessage $out): bool
+    {
+        return false;
+    }
+
     public function handle(Company $company, CompanyWhatsAppInstance $instance, string $jid, string $phone,
         string $text, ?string $messageId, ?string $mediaMime, bool $paused = false, ?string $pushName = null,
         ?AudioTranscription $audio = null): void
@@ -120,7 +130,8 @@ abstract class WhatsAppAIConversationService
             if ($reply !== null && trim($reply) !== '') {
                 $out = $conversation->messages()->firstOrCreate(
                     ['provider_message_id' => 'reply:'.$messageId],
-                    ['company_id' => $company->id, 'direction' => 'out', 'status' => 'pending', 'body' => mb_substr($reply, 0, 4000)],
+                    ['company_id' => $company->id, 'direction' => 'out', 'status' => 'pending', 'body' => mb_substr($reply, 0, 4000)]
+                        + $this->outboundReplyAttributes($conversation, $admission),
                 );
                 if ($out->status !== 'pending' || $this->suppressIfTakenOver($conversation, $out)) {
                     $out = null;
@@ -169,6 +180,11 @@ abstract class WhatsAppAIConversationService
                     return 'skipped';
                 }
                 if ($this->suppressIfTakenOver($conversation, $out)) {
+                    return 'suppressed';
+                }
+                if ($this->shouldSuppressReply($conversation, $out)) {
+                    $out->update(['status' => 'suppressed']);
+
                     return 'suppressed';
                 }
                 $earlier = $conversation->messages()->where('direction', 'out')->where('id', '<', $out->id);

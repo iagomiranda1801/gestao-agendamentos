@@ -73,7 +73,8 @@ class BeautyAiFlowPage extends Page
         $openings = [];
         foreach (BeautyFlowDefinition::DESTINATIONS as $key => $label) {
             $openings[] = Textarea::make("openings.{$key}")->label($label)->rows(2)
-                ->placeholder(BeautyFlowDefinition::OPENINGS[$key])->maxLength(400);
+                ->placeholder(BeautyFlowDefinition::OPENINGS[$key])->maxLength(400)
+                ->helperText($key === 'booking' ? 'Usada quando o agendamento automático está ativo.' : null);
         }
 
         return $schema->statePath('data')->components([
@@ -86,6 +87,15 @@ class BeautyAiFlowPage extends Page
                         Select::make('destination')->label('Destino')->options(BeautyFlowDefinition::DESTINATIONS)->required(),
                         Toggle::make('enabled')->label('Ativa')->default(true),
                     ])->minItems(1)->maxItems(9)->reorderableWithButtons()->columns(3)->addActionLabel('Adicionar opção'),
+                ]),
+            Section::make('Agendamento')
+                ->schema([
+                    Select::make('booking_mode')
+                        ->label('Quando uma cliente pede um horário pelo WhatsApp')
+                        ->options(BeautyFlowDefinition::BOOKING_MODES)
+                        ->default(BeautyFlowDefinition::BOOKING_AUTOMATIC)
+                        ->helperText('Ao encaminhar, a IA responde dúvidas e chama a equipe para consultar a disponibilidade e marcar o horário.')
+                        ->required(),
                 ]),
             Section::make('Serviços apresentados no WhatsApp')->schema([
                 Repeater::make('services')->label('Lista de serviços')->schema([
@@ -109,7 +119,7 @@ class BeautyAiFlowPage extends Page
             Action::make('preview')->label('Prévia')->color('gray')->action(fn () => $this->simulate()),
             Action::make('draft')->label('Salvar rascunho')->color('gray')->action(fn () => $this->save()),
             Action::make('publish')->label('Publicar versão')->requiresConfirmation()
-                ->modalDescription('O menu e a lista de serviços publicados serão usados nos próximos atendimentos. Quem já recebeu uma lista continua com as opções que viu.')
+                ->modalDescription('O modo de agendamento também vale para conversas em andamento. Quem já recebeu um menu ou uma lista de serviços continua com as opções que viu.')
                 ->action(fn () => $this->save(publish: true)),
         ];
     }
@@ -132,6 +142,7 @@ class BeautyAiFlowPage extends Page
         $this->previewReply = match (true) {
             BeautyAppointmentLookup::requested($input, $definition) => 'A IA consulta os horários vinculados ao WhatsApp da cliente.',
             $products !== null => $products['text'],
+            $destination === 'booking' && $definition['booking_mode'] === BeautyFlowDefinition::BOOKING_TEAM => BeautyFlowDefinition::BOOKING_HANDOFF,
             in_array($destination, ['information', 'booking'], true) => BeautyFlowDefinition::opening($definition, $destination)
                 ."\n\n".implode("\n", BeautyServiceMenu::labels($definition)),
             $destination !== null => BeautyFlowDefinition::opening($definition, $destination),

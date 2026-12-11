@@ -47,6 +47,8 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
 
     private const HANDOFF = 'Beleza, vou chamar a equipe do salão pra falar com você.';
 
+    private const BOOKING_REPLY_SOURCE = 'beauty_booking';
+
     private const BOOKING_KEYS = ['service_id', 'service_name', 'professional_id', 'professional_name',
         'date', 'period', 'offered_slots', 'selected_slot', 'booking_uuid'];
 
@@ -105,7 +107,10 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $session = Cache::get($sessionKey, []);
         $current = $this->currentRoute($conversation);
         $paused = $paused || $conversation?->human_takeover;
-        $definition = $session['definition'] ?? app(BeautyFlowService::class)->published($company);
+        $published = app(BeautyFlowService::class)->published($company);
+        $definition = $session['definition'] ?? $published;
+        $teamBooking = $published['booking_mode'] === BeautyFlowDefinition::BOOKING_TEAM;
+        $serviceQuestionEnding = $teamBooking ? '?' : ' ou prefere agendar?';
         $smallTalk = $this->isGreeting($normalized) || $this->isSmallTalk($normalized) || (bool) preg_match('/^alo+[!?. ]*$/', $normalized);
         $showMenu = $current === null && ($normalized === 'menu' || ($smallTalk && empty($session['menu'])));
         $reply = function (?string $body, array $state = [], ?string $skipReason = null) use ($company, $instance, $conversation, $phone, $messageId, $sessionKey, $definition, $session, $paused): false {
@@ -182,7 +187,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         if ($serviceChoice === null && ! $bookingAnswer && in_array($route ?? $current, [null, 'booking', 'information'], true)) {
             $group = $this->matchingServiceGroup($definition, $text, $match);
             if ($group !== null && $route === null && $current === null) {
-                return $reply('Você quer saber mais sobre '.$group['label'].' ou prefere agendar?', ['service_group' => $group]);
+                return $reply('Você quer saber mais sobre '.$group['label'].$serviceQuestionEnding, ['service_group' => $group]);
             }
             if ($topic !== 'services' && $topic !== 'hours') {
                 $serviceChoice = $group ?? ($route !== null ? ($session['service_group'] ?? null) : null);
@@ -200,7 +205,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
                 default => null,
             };
             if ($route === null && $match->count() === 1) {
-                return $reply('Você quer saber mais sobre '.$match->first()->name.' ou prefere agendar?', ['service_id' => $match->first()->id]);
+                return $reply('Você quer saber mais sobre '.$match->first()->name.$serviceQuestionEnding, ['service_id' => $match->first()->id]);
             }
         }
         if ($route === 'other') {
@@ -214,6 +219,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
         $response = null;
         $confirmedRoute = $choice !== null || $serviceChoice !== null || $opening || $this->isClearSalonRequest($route, $normalized, $match);
+        if ($teamBooking && $route === 'booking' && BeautyFlowDefinition::asksForAvailability($text)) {
+            $confirmedRoute = true;
+        }
         $contextualService = isset($data['beauty_information_service_id']) || isset($data['service_id']);
         if ($route === 'information' && $contextualService && in_array($topic, ['prices', 'duration'], true)
             && preg_match('/^(?:e )?(?:o valor|o preco|quanto custa|quanto sai|quanto tempo dura|qual (?:e )?a duracao)[?.! ]*$/', $normalized)) {
@@ -221,7 +229,7 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         }
         $localInformation = $confirmedRoute && $route === 'information' && ($topic === 'hours' || $topic === 'services'
             || (in_array($topic, ['prices', 'duration'], true) && ($match->count() === 1 || $contextualService)));
-        $localHandoff = $confirmedRoute && in_array($route, ['reception', 'reschedule'], true);
+        $localHandoff = $confirmedRoute && (in_array($route, ['reception', 'reschedule'], true) || ($teamBooking && $route === 'booking'));
         if (! $opening && $serviceChoice === null && ! $bookingAnswer && ! $localInformation && ! $localHandoff && (! $paused || ! $confirmedRoute)) {
             $response = $this->classify($company, $conversation, $messageId, $text, $current, $services);
         }
@@ -420,6 +428,24 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         return $expected === null ? parent::isHandoffReply($conversation, $out) : $out->provider_message_id === $expected;
     }
 
+    protected function outboundReplyAttributes(TattooAiConversation $conversation, array $admission): array
+    {
+        return ($admission['route'] ?? null) === 'booking' && ! $conversation->human_takeover
+            && ($conversation->collected_data['beauty_route'] ?? null) === 'booking'
+            ? ['source' => self::BOOKING_REPLY_SOURCE]
+            : [];
+    }
+
+    protected function shouldSuppressReply(TattooAiConversation $conversation, TattooAiMessage $out): bool
+    {
+        $isBookingReply = $out->source === self::BOOKING_REPLY_SOURCE
+            // Respostas que já estavam na fila podem não ter a origem gravada.
+            || ($out->source === null && (str_contains((string) $out->body, 'tenho estes horários:')
+                || str_contains((string) $out->body, 'Posso confirmar?')));
+
+        return $isBookingReply && app(BeautyFlowService::class)->requiresTeamForBooking($conversation->company);
+    }
+
     protected function process(TattooAiConversation $conversation, TattooAiMessage $message, array $admission = []): ?string
     {
         $text = trim((string) $message->body);
@@ -427,6 +453,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
         $data = $conversation->collected_data ?: [];
         $route = $admission['route'] ?? 'booking';
         $definition = $admission['definition'] ?? BeautyFlowDefinition::defaults();
+        if ($route === 'booking' && app(BeautyFlowService::class)->requiresTeamForBooking($conversation->company)) {
+            return $this->handoff($conversation, BeautyFlowDefinition::BOOKING_HANDOFF);
+        }
         if ($route === 'products') {
             return $this->productReply($conversation, $data, $admission['product_reply']);
         }
@@ -873,6 +902,9 @@ class BeautyAIConversationService extends WhatsAppAIConversationService
     protected function nextStep(TattooAiConversation $conversation, array $data, Collection $services): string
     {
         $company = $conversation->company;
+        if (app(BeautyFlowService::class)->requiresTeamForBooking($company)) {
+            return $this->handoff($conversation, BeautyFlowDefinition::BOOKING_HANDOFF);
+        }
         $settings = $this->settings->getOrCreate($company);
 
         if (empty($data['name'])) {

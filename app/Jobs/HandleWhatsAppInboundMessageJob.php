@@ -10,6 +10,7 @@ use App\Models\CompanySchedulingSetting;
 use App\Models\CompanyWhatsAppInstance;
 use App\Models\WhatsAppBotConversation;
 use App\Services\Beauty\BeautyAIConversationService;
+use App\Services\Beauty\BeautyFlowService;
 use App\Services\Beauty\BeautyInboundEnvelope;
 use App\Services\CarWash\CarWashBotService;
 use App\Services\Company\CompanyModuleService;
@@ -364,6 +365,10 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
 
         if (! (bool) ($settings->whatsapp_bot_enabled ?? false)) {
             return 'bot_disabled';
+        }
+
+        if ($company->isSalon() && app(BeautyFlowService::class)->requiresTeamForBooking($company)) {
+            return 'salon_team_booking';
         }
 
         return null;

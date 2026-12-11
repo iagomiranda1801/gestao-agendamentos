@@ -28,7 +28,7 @@ class BeautyFlowService
         $flow = BeautyAiFlow::find($company->id) ?? new BeautyAiFlow([
             'company_id' => $company->id, 'draft' => BeautyFlowDefinition::defaults(), 'revision' => 1,
         ]);
-        $flow->draft = $flow->draft + ['services' => BeautyServiceMenu::defaults()];
+        $flow->draft = BeautyFlowDefinition::withDefaults($flow->draft);
 
         return $flow;
     }
@@ -37,7 +37,12 @@ class BeautyFlowService
     {
         $definition = BeautyAiFlow::find($company->id)?->published ?? BeautyFlowDefinition::defaults();
 
-        return $definition + ['services' => BeautyServiceMenu::defaults()];
+        return BeautyFlowDefinition::withDefaults($definition);
+    }
+
+    public function requiresTeamForBooking(Company $company): bool
+    {
+        return $this->published($company)['booking_mode'] === BeautyFlowDefinition::BOOKING_TEAM;
     }
 
     public function save(Company $company, User $user, array $definition, int $revision, bool $publish = false): BeautyAiFlow
