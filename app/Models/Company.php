@@ -9,6 +9,7 @@ use App\Enums\CompanyRole;
 use App\Enums\SubscriptionStatus;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -16,7 +17,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
+#[Hidden(['audio_api_key'])]
 #[Fillable([
+    'audio_key_source', 'audio_api_key', 'audio_model', 'audio_max_seconds',
+    'audio_monthly_minutes', 'audio_whatsapp', 'audio_assistant', 'audio_alerts',
     'name',
     'business_profile',
     'slug',
@@ -77,6 +81,12 @@ class Company extends Model
         return [
             'is_active' => 'boolean',
             'enabled_modules' => 'array',
+            'audio_api_key' => 'encrypted',
+            'audio_whatsapp' => 'boolean',
+            'audio_assistant' => 'boolean',
+            'audio_alerts' => 'boolean',
+            'audio_max_seconds' => 'integer',
+            'audio_monthly_minutes' => 'integer',
             'business_profile' => CompanyProfile::class,
             'trial_ends_at' => 'datetime',
             'subscription_status' => SubscriptionStatus::class,
@@ -220,6 +230,11 @@ class Company extends Model
     /**
      * @return HasMany<Client, $this>
      */
+    public function guideProgress(): HasMany
+    {
+        return $this->hasMany(UsageGuideProgress::class);
+    }
+
     public function clients(): HasMany
     {
         return $this->hasMany(Client::class);

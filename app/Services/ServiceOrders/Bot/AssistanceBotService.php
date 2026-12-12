@@ -33,15 +33,15 @@ class AssistanceBotService
             && AssistanceBotFlow::where('company_id', $company->id)->where('is_enabled', true)->whereNotNull('published_version_id')->exists();
     }
 
-    public function receive(Company $company, CompanyWhatsAppInstance $instance, string $phone, string $text, ?string $messageId): void
+    public function receive(Company $company, CompanyWhatsAppInstance $instance, string $phone, string $text, ?string $messageId, ?int $audioSeconds = null): void
     {
         $phone = PhoneNormalizer::normalize($phone) ?? '';
         if (! $this->enabled($company) || (int) $instance->company_id !== (int) $company->id || $phone === '' || ! filled($messageId)) {
             return;
         }
 
-        Cache::lock($this->lockKey($instance->id, $phone), 30)->block(2, function () use ($company, $instance, $phone, $text, $messageId): void {
-            DB::transaction(function () use ($company, $instance, $phone, $text, $messageId): void {
+        Cache::lock($this->lockKey($instance->id, $phone), 30)->block(2, function () use ($company, $instance, $phone, $text, $messageId, $audioSeconds): void {
+            DB::transaction(function () use ($company, $instance, $phone, $text, $messageId, $audioSeconds): void {
                 $key = hash('sha256', $company->id.':'.$instance->id.':'.$messageId);
                 if (AssistanceBotMessage::where('provider_message_key', $key)->exists()) {
                     return;
@@ -55,7 +55,7 @@ class AssistanceBotService
                         'phone_normalized' => $phone, 'assistance_bot_flow_version_id' => $flow->published_version_id,
                     ]);
                 }
-                $message = $conversation->messages()->create(['provider_message_key' => $key, 'incoming' => mb_substr($text, 0, 4000)]);
+                $message = $conversation->messages()->create(['provider_message_key' => $key, 'incoming' => mb_substr($text, 0, 4000), 'audio_seconds' => $audioSeconds]);
                 if ($conversation->human_takeover || app(WhatsAppHumanTakeover::class)->isPaused($instance->instance_name, $phone)) {
                     $message->update(['status' => 'cancelled']);
 

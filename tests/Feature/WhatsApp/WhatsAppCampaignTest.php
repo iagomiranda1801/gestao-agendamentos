@@ -37,7 +37,7 @@ class WhatsAppCampaignTest extends TestCase
     {
         Queue::fake();
         Http::fake();
-        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'usage_guides']]);
         $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
         $recipient = Client::factory()->forCompany($company)->active()->optedInForWhatsAppMarketing()
             ->create(['name' => 'Ana Teste', 'phone' => '(11) 99999-1200']);
@@ -92,7 +92,7 @@ class WhatsAppCampaignTest extends TestCase
 
     public function test_closing_the_campaign_guide_preserves_the_form_and_the_guide_requires_the_assistant_module(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'usage_guides']]);
         $admin = $this->createCompanyUser($company);
         $this->authenticateForAppTenant($admin, $company);
 

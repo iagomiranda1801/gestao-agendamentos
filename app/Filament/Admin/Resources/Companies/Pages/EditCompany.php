@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Resources\Companies\Pages;
 
+use App\Enums\CompanyModule;
 use App\Enums\SubscriptionStatus;
 use App\Filament\Admin\Resources\Companies\CompanyResource;
 use App\Filament\Admin\Resources\PlatformInvoices\PlatformInvoiceActions;
@@ -32,7 +33,21 @@ class EditCompany extends EditRecord
             $data['trial_ends_at'] = null;
         }
 
+        if ($data['clear_audio_key'] ?? false) {
+            $data['audio_api_key'] = null;
+        }
+        unset($data['clear_audio_key']);
+        if (! in_array(CompanyModule::AudioTranscription->value, $data['enabled_modules'] ?? [], true)) {
+            $data['audio_key_source'] = 'company';
+        }
+
         return $data;
+    }
+
+    protected function afterSave(): void
+    {
+        $this->data['audio_api_key'] = null;
+        $this->data['clear_audio_key'] = false;
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model

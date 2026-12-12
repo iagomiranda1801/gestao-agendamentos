@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Company;
 
+use App\Filament\App\Pages\BeautyAiFlowPage;
 use App\Filament\App\Pages\OperationsAssistantPage;
 use App\Filament\App\Pages\SubscriptionExpiredPage;
+use App\Filament\App\Pages\UsageGuidesPage;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Resources\Resource;
@@ -19,8 +21,11 @@ class CompanyPermissionCoverageTest extends TestCase
      * @var list<class-string>
      */
     private const EXPLICIT_ACCESS = [
-        // Grant access through the create permission of each available operation.
+        // BeautyFlowService checks the salon profile, WhatsApp and ManageSchedulingSettings.
+        BeautyAiFlowPage::class,
+        // Grant access through the permissions of each available operation.
         OperationsAssistantPage::class,
+        UsageGuidesPage::class,
         SubscriptionExpiredPage::class,
     ];
 

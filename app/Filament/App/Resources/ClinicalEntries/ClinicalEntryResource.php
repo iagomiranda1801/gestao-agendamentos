@@ -12,18 +12,23 @@ use App\Filament\App\Resources\ClinicalEntries\Pages\ListClinicalEntries;
 use App\Filament\App\Resources\ClinicalEntries\Pages\ViewClinicalEntry;
 use App\Filament\App\Resources\ClinicalEntries\Schemas\ClinicalEntryForm;
 use App\Models\DentalClinicalEntry;
+use App\Services\Clinical\DentalClinicalEntryService;
 use App\Support\CompanyDateTime;
 use App\Support\CompanyTerminology;
 use BackedEnum;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 class ClinicalEntryResource extends Resource
@@ -83,6 +88,27 @@ class ClinicalEntryResource extends Resource
                 EditAction::make()
                     ->label('Editar')
                     ->url(fn (DentalClinicalEntry $record): string => static::getUrl('edit', ['record' => $record])),
+                DeleteAction::make()
+                    ->label('Excluir rascunho')
+                    ->keyBindings([])
+                    ->modalHeading('Excluir rascunho de evolução?')
+                    ->modalDescription(fn (DentalClinicalEntry $record): string => $record->client->name.' · '
+                        .CompanyDateTime::formatLocal($record->company, $record->occurred_at))
+                    ->modalSubmitActionLabel('Excluir rascunho')
+                    ->successNotificationTitle('Rascunho excluído')
+                    // A confirmação já aberta pode chegar depois da finalização. O serviço revalida o registro sob bloqueio.
+                    ->authorize(fn (DeleteAction $action, DentalClinicalEntry $record, ListClinicalEntries $livewire): bool => static::canDelete($record)
+                        || ($action->getNestingIndex() !== null && $livewire->getOriginallyMountedActionIndex() !== null))
+                    ->mountUsing(fn (DentalClinicalEntry $record) => Gate::authorize('delete', $record))
+                    ->using(function (DentalClinicalEntry $record): bool {
+                        try {
+                            return app(DentalClinicalEntryService::class)->deleteDraft(Filament::getTenant(), $record, auth()->user());
+                        } catch (ValidationException $exception) {
+                            Notification::make()->danger()->title($exception->getMessage())->send();
+
+                            return false;
+                        }
+                    }),
             ])
             ->recordUrl(fn (DentalClinicalEntry $record): string => static::getUrl('view', ['record' => $record]));
     }

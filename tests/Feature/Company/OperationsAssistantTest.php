@@ -8,6 +8,7 @@ use App\Enums\CompanyProfile;
 use App\Filament\Admin\Resources\Companies\Pages\EditCompany;
 use App\Filament\App\Pages\OperationsAssistantPage;
 use App\Filament\App\Pages\PointOfSalePage;
+use App\Filament\App\Pages\WhatsAppAutomationsPage;
 use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
 use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Filament\App\Resources\Products\Pages\CreateProduct;
@@ -39,7 +40,7 @@ class OperationsAssistantTest extends TestCase
 
     public function test_cashier_can_open_the_sale_guide_from_the_assistant_without_ai_credentials(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['sales', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'ai_assistant', 'usage_guides']]);
         $cashier = $this->createCompanyUser($company);
         $company->users()->updateExistingPivot($cashier->id, [
             'access_version' => CompanyPermission::ACCESS_VERSION,
@@ -56,7 +57,7 @@ class OperationsAssistantTest extends TestCase
 
     public function test_free_text_opens_the_sale_guide_only_when_the_user_can_sell_at_pos(): void
     {
-        $company = $this->companyWithAssistant(['scheduling', 'sales']);
+        $company = $this->companyWithAssistant(['scheduling', 'sales', 'usage_guides']);
         $user = $this->createCompanyUser($company);
         $this->authenticateForAppTenant($user, $company);
         Http::fake();
@@ -66,7 +67,7 @@ class OperationsAssistantTest extends TestCase
             ->call('prepare')
             ->assertRedirect(PointOfSalePage::saleGuideUrl());
 
-        $company->update(['enabled_modules' => ['scheduling', 'ai_assistant']]);
+        $company->update(['enabled_modules' => ['scheduling', 'ai_assistant', 'usage_guides']]);
         $this->authenticateForAppTenant($user, $company->fresh());
         Livewire::test(OperationsAssistantPage::class)
             ->assertDontSee('Aprender a vender no PDV')
@@ -100,7 +101,7 @@ class OperationsAssistantTest extends TestCase
 
     public function test_appointment_guide_opens_without_an_ai_key_and_respects_create_permissions(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['scheduling', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['scheduling', 'ai_assistant', 'usage_guides']]);
         $user = $this->createCompanyUser($company);
         $this->authenticateForAppTenant($user, $company);
         Http::fake();
@@ -129,7 +130,7 @@ class OperationsAssistantTest extends TestCase
 
     public function test_campaign_guide_opens_without_ai_credentials_and_requires_campaign_creation_permission(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant', 'usage_guides']]);
         $user = $this->createCompanyUser($company);
         $company->users()->updateExistingPivot($user->id, [
             'access_version' => CompanyPermission::ACCESS_VERSION,
@@ -159,6 +160,70 @@ class OperationsAssistantTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_automation_guide_opens_without_ai_credentials_and_requires_the_permission_to_edit(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['marketing', 'ai_assistant', 'usage_guides']]);
+        $user = $this->createCompanyUser($company);
+        $company->users()->updateExistingPivot($user->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::ManageAutomations->value, CompanyPermission::ManageCampaigns->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+        Http::fake();
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertSee('Aprender a configurar automações')
+            ->assertSeeHtml('href="'.WhatsAppAutomationsPage::automationGuideUrl().'"')
+            ->set('requestText', 'Como configurar uma automação de marketing no WhatsApp?')
+            ->call('prepare')
+            ->assertRedirect(WhatsAppAutomationsPage::automationGuideUrl());
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->set('requestText', 'Como criar uma campanha de aniversário?')
+            ->call('prepare')
+            ->assertRedirect(CreateWhatsAppCampaign::campaignGuideUrl());
+
+        $company->users()->updateExistingPivot($user->id, [
+            'permissions' => [CompanyPermission::ManageCampaigns->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertDontSee('Aprender a configurar automações')
+            ->set('requestText', 'Como configurar a mensagem de aniversário?')
+            ->call('prepare')
+            ->assertHasErrors('requestText');
+        Livewire::withQueryParams(['guia' => 'automacoes-whatsapp'])
+            ->test(WhatsAppAutomationsPage::class)
+            ->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_client_guide_opens_without_ai_credentials_and_requires_the_permission_to_create(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['scheduling', 'ai_assistant', 'usage_guides']]);
+        $user = $this->createCompanyUser($company);
+        $company->users()->updateExistingPivot($user->id, [
+            'access_version' => CompanyPermission::ACCESS_VERSION,
+            'permissions' => [CompanyPermission::CreateClients->value],
+        ]);
+        $this->authenticateForAppTenant($user, $company);
+        Http::fake();
+
+        Livewire::test(OperationsAssistantPage::class)
+            ->assertSee('Aprender a cadastrar cliente')
+            ->assertSeeHtml('href="'.CreateClient::clientGuideUrl().'"')
+            ->set('requestText', 'Como cadastrar um cliente para receber mensagens de aniversário?')
+            ->call('prepare')
+            ->assertRedirect(CreateClient::clientGuideUrl());
+
+        $company->users()->updateExistingPivot($user->id, ['permissions' => [CompanyPermission::ViewClients->value]]);
+        $this->authenticateForAppTenant($user, $company);
+        Livewire::test(OperationsAssistantPage::class)->assertForbidden();
+        Livewire::withQueryParams(['guia' => 'novo-cliente'])->test(CreateClient::class)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
     public function test_public_signup_cannot_request_the_pilot_module(): void
     {
         Livewire::test(CompanySignupWizard::class)
@@ -166,9 +231,11 @@ class OperationsAssistantTest extends TestCase
             ->set('companySlug', 'empresa-piloto')
             ->call('goToModulesStep')
             ->assertDontSee('Assistente IA')
-            ->set('selectedModules', ['scheduling', 'ai_assistant'])
+            ->assertDontSee('Guias de Uso')
+            ->assertDontSee('Transcrição de Áudio')
+            ->set('selectedModules', ['scheduling', 'ai_assistant', 'usage_guides', 'audio_transcription'])
             ->call('goToAdminStep')
-            ->assertHasErrors(['selectedModules.1']);
+            ->assertHasErrors(['selectedModules.1', 'selectedModules.2', 'selectedModules.3']);
     }
 
     public function test_salon_uses_its_configured_key_and_reviews_the_client_form_before_saving(): void

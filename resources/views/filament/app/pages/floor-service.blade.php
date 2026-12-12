@@ -121,6 +121,10 @@
 
         .fs-open-row { display: flex; gap: .5rem; }
         .fs-open-row .fs-btn { flex: 0 0 auto; }
+        .fs-opening-form, .fs-client-results { display: grid; gap: .6rem; }
+        .fs-opening-form label { display: grid; gap: .3rem; }
+        .fs-client-results .fs-btn { width: 100%; justify-content: space-between; text-align: left; }
+        .fs-field-error { color: var(--fs-danger); font-size: .85rem; }
         .fs-section-title { margin: 0 0 .4rem; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fs-muted); }
         .fs-lines { display: flex; flex-direction: column; border: 1px solid var(--fs-border); border-radius: .8rem; overflow: hidden; }
         .fs-line { display: grid; grid-template-columns: auto 1fr auto auto; gap: .6rem; align-items: center; padding: .5rem .65rem; }
@@ -256,7 +260,7 @@
                     @foreach ($groupTables as $table)
                         @php
                             $open = $table->currentOrder();
-                            $guest = $open && $open->customer_name !== $table->displayLabel() ? $open->customer_name : null;
+                            $guest = $open && ($open->client_id !== null || $open->customer_name !== $table->displayLabel()) ? $open->customer_name : null;
                         @endphp
                         <button
                             type="button"
@@ -296,7 +300,7 @@
                     && ($this->categoryFilter === '' || $p['category'] === $this->categoryFilter)
             )->values();
             $qtyByProduct = $order ? $order->items->groupBy('product_id')->map(fn ($items) => (int) $items->sum('quantity')) : collect();
-            $guestLabel = $order && $order->customer_name !== $selected->displayLabel() ? $order->customer_name : null;
+            $guestLabel = $order && ($order->client_id !== null || $order->customer_name !== $selected->displayLabel()) ? $order->customer_name : null;
         @endphp
 
         <div
@@ -328,11 +332,74 @@
                 </header>
 
                 @if ($order === null)
+                    @php
+                        $canSearchClients = \App\Support\CurrentCompanyAccess::allows(\App\Enums\CompanyPermission::ViewClients);
+                        $canCreateClients = \App\Support\CurrentCompanyAccess::allows(\App\Enums\CompanyPermission::CreateClients);
+                        $canSearchByPhone = $canSearchClients && \App\Support\CurrentCompanyAccess::allows(\App\Enums\CompanyPermission::ViewClientContacts);
+                    @endphp
                     <div class="fs-drawer__body">
-                        <div class="fs-open-row">
-                            <input class="fs-input" type="text" wire:model="guestName" wire:keydown.enter="openTab" maxlength="255" placeholder="Nome do cliente (opcional)" autofocus>
-                            <button type="button" class="fs-btn fs-btn--primary" wire:click="openTab" wire:loading.attr="disabled" wire:target="openTab">Abrir comanda</button>
-                        </div>
+                        <form class="fs-opening-form" wire:submit="openTab">
+                            @if ($canSearchClients || $canCreateClients)
+                                <label>
+                                    Identificação da comanda
+                                    <select class="fs-input" wire:model.live="clientMode">
+                                        <option value="guest">Pela mesa ou pelo nome</option>
+                                        @if ($canSearchClients)
+                                            <option value="existing">Buscar cliente cadastrado</option>
+                                        @endif
+                                        @if ($canCreateClients)
+                                            <option value="new">Cadastrar cliente</option>
+                                        @endif
+                                    </select>
+                                </label>
+                            @endif
+
+                            @if ($clientMode === 'existing' && $canSearchClients)
+                                <div class="fs-opening-form" wire:key="opening-existing-client">
+                                    @if ($selectedClientId !== null)
+                                        <div class="fs-open-row">
+                                            <span class="fs-input">{{ $selectedClientName }}</span>
+                                            <button type="button" class="fs-btn fs-btn--ghost" wire:click="clearOpeningClient">Trocar cliente</button>
+                                        </div>
+                                    @else
+                                        <label>
+                                            {{ $canSearchByPhone ? 'Buscar por nome ou celular' : 'Buscar por nome' }}
+                                            <input class="fs-input" type="search" wire:model.live.debounce.250ms="clientSearch" maxlength="100" autocomplete="off" x-on:keydown.enter.prevent>
+                                        </label>
+                                        @if (mb_strlen(trim($clientSearch)) >= 2)
+                                            <div class="fs-client-results">
+                                                @forelse ($this->matchingClients() as $client)
+                                                    <button type="button" class="fs-btn fs-btn--ghost" wire:key="opening-client-{{ $client->id }}" wire:click="selectOpeningClient({{ $client->id }})">
+                                                        <span>{{ $client->name }}</span>
+                                                        @if ($canSearchByPhone && strlen($client->phone_normalized ?? '') >= 4)
+                                                            <small>Final {{ substr($client->phone_normalized, -4) }}</small>
+                                                        @endif
+                                                    </button>
+                                                @empty
+                                                    <p class="fs-muted">Nenhum cliente encontrado.</p>
+                                                @endforelse
+                                            </div>
+                                        @endif
+                                    @endif
+                                    @error('selectedClientId') <p class="fs-field-error">{{ $message }}</p> @enderror
+                                </div>
+                            @else
+                                <label wire:key="opening-guest-name">
+                                    {{ $clientMode === 'new' ? 'Nome do cliente' : 'Nome do cliente (opcional)' }}
+                                    <input class="fs-input" type="text" wire:model="guestName" maxlength="255" autocomplete="off">
+                                    @error('guestName') <span class="fs-field-error">{{ $message }}</span> @enderror
+                                </label>
+                                @if ($clientMode === 'new' && $canCreateClients)
+                                    <label wire:key="opening-guest-phone">
+                                        Celular com DDD
+                                        <input class="fs-input" type="tel" wire:model="guestPhone" maxlength="30" autocomplete="off" placeholder="(11) 99999-9999">
+                                        @error('guestPhone') <span class="fs-field-error">{{ $message }}</span> @enderror
+                                    </label>
+                                @endif
+                            @endif
+
+                            <button type="submit" class="fs-btn fs-btn--primary" wire:loading.attr="disabled" wire:target="openTab,selectOpeningClient,clearOpeningClient,clientMode">Abrir comanda</button>
+                        </form>
                     </div>
                 @else
                     <div class="fs-drawer__body">

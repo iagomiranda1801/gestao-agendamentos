@@ -19,6 +19,8 @@ class AdminAuditService
             'name', 'slug', 'business_profile', 'document', 'phone', 'email', 'timezone',
             'is_active', 'enabled_modules', 'subscription_status', 'trial_ends_at',
             'billing_interval', 'current_period_end', 'quoted_price_cents',
+            'audio_key_source', 'audio_model', 'audio_max_seconds', 'audio_monthly_minutes',
+            'audio_whatsapp', 'audio_assistant', 'audio_alerts',
         ],
         User::class => ['name', 'email', 'is_super_admin', 'is_active'],
     ];

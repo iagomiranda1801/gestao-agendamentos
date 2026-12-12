@@ -3,6 +3,7 @@
 namespace Tests\Feature\Orders;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyRole;
 use App\Enums\OrderChannel;
 use App\Enums\OrderFulfillment;
 use App\Enums\OrderStatus;
@@ -12,6 +13,7 @@ use App\Enums\SaleStatus;
 use App\Filament\App\Pages\FloorServicePage;
 use App\Filament\App\Pages\KitchenDisplayPage;
 use App\Filament\App\Resources\Orders\Pages\ViewOrder;
+use App\Models\Client;
 use App\Models\DiningTable;
 use App\Models\FinancialAccount;
 use App\Models\Order;
@@ -49,6 +51,7 @@ class FloorServiceTest extends TestCase
         $this->assertSame(OrderFulfillment::DineIn, $order->fulfillment);
         $this->assertSame(OrderStatus::Received, $order->status);
         $this->assertSame('Ana', $order->customer_name);
+        $this->assertNull($order->client_id);
         $this->assertNull($order->customer_phone);
         $this->assertSame($table->id, $order->table_id);
         $this->assertNotNull($table->fresh()->currentOrder());
@@ -88,7 +91,88 @@ class FloorServiceTest extends TestCase
 
         $again = $floor->open($setup['company'], $table->fresh(), $user);
         $this->assertTrue($again->isOpen());
+        $this->assertSame($table->displayLabel(), $again->customer_name);
+        $this->assertNull($again->client_id);
         $this->assertNotSame($closed->id, $again->id);
+    }
+
+    public function test_floor_page_registers_a_client_and_links_that_record_on_following_visits(): void
+    {
+        $company = $this->createRestaurantSetup()['company'];
+        $user = $this->createCompanyUser($company);
+        $tables = DiningTable::factory()->count(3)->forCompany($company)->sequence(
+            ['number' => 1],
+            ['number' => 2],
+            ['number' => 3],
+        )->create();
+        Client::factory()->create(['name' => 'Mariana Outra Empresa', 'phone' => '11998765432']);
+        Client::factory()->forCompany($company)->inactive()->create(['name' => 'Mariana Inativa', 'phone' => '11991234567']);
+        $this->authenticateForAppTenant($user, $company);
+
+        $page = Livewire::test(FloorServicePage::class)
+            ->call('selectTable', $tables[0]->id)
+            ->set('clientMode', 'new')
+            ->set('guestName', 'Máriana Alves')
+            ->set('guestPhone', '123')
+            ->call('openTab')
+            ->assertHasErrors('guestPhone')
+            ->set('guestPhone', '(11) 99876-5432')
+            ->call('openTab')
+            ->assertHasNoErrors();
+
+        $client = Client::query()->whereBelongsTo($company)->where('name', 'Máriana Alves')->sole();
+        $this->assertTrue($tables[0]->currentOrder()->client->is($client));
+        $this->assertFalse($client->whatsapp_confirmation_opt_in);
+
+        $page->call('selectTable', $tables[1]->id)
+            ->set('clientMode', 'existing')
+            ->set('clientSearch', 'Mariana Outra Empresa')
+            ->assertSee('Nenhum cliente encontrado.')
+            ->set('clientSearch', 'Mariana Inativa')
+            ->assertSee('Nenhum cliente encontrado.')
+            ->set('clientSearch', 'Alves')
+            ->assertSee('Máriana Alves')
+            ->set('clientSearch', '+55 11 99876-5432')
+            ->assertSee('Final 5432')
+            ->call('selectOpeningClient', $client->id)
+            ->call('openTab')
+            ->assertHasNoErrors();
+
+        $this->assertTrue($tables[1]->currentOrder()->client->is($client));
+
+        $page->call('selectTable', $tables[2]->id)
+            ->set('clientMode', 'new')
+            ->set('guestName', 'Outro Nome')
+            ->set('guestPhone', '+55 11 99876-5432')
+            ->call('openTab')
+            ->assertHasErrors('guestPhone');
+        $this->assertNull($tables[2]->currentOrder());
+
+        $page->set('guestName', 'Mariana Alves')
+            ->call('openTab')
+            ->assertHasNoErrors();
+
+        $this->assertTrue($tables[2]->currentOrder()->client->is($client));
+        $this->assertSame(2, Client::query()->whereBelongsTo($company)->count());
+    }
+
+    public function test_floor_operator_without_client_permissions_can_still_open_a_named_tab(): void
+    {
+        $company = $this->createRestaurantSetup()['company'];
+        $user = $this->createCompanyUser($company, role: CompanyRole::Employee);
+        $table = DiningTable::factory()->forCompany($company)->create();
+        $this->authenticateForAppTenant($user, $company);
+
+        Livewire::test(FloorServicePage::class)
+            ->call('selectTable', $table->id)
+            ->assertDontSee('Buscar cliente cadastrado')
+            ->assertDontSee('Cadastrar cliente')
+            ->set('guestName', 'Ana')
+            ->call('openTab')
+            ->assertHasNoErrors();
+
+        $this->assertSame('Ana', $table->currentOrder()->customer_name);
+        $this->assertNull($table->currentOrder()->client_id);
     }
 
     public function test_floor_page_operates_the_tab_and_the_kitchen_shows_the_table(): void

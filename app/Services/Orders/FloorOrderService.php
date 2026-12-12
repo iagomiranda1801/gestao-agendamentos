@@ -3,22 +3,28 @@
 namespace App\Services\Orders;
 
 use App\Enums\CompanyModule;
+use App\Enums\CompanyPermission;
 use App\Enums\OrderChannel;
 use App\Enums\OrderFulfillment;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
+use App\Models\Client;
 use App\Models\Company;
 use App\Models\DiningTable;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\User;
+use App\Services\Client\ClientService;
 use App\Services\Company\CompanyModuleService;
+use App\Services\Company\CompanyPermissionService;
+use App\Support\PhoneNormalizer;
 use App\Support\PublicBookingTextSanitizer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class FloorOrderService
@@ -31,19 +37,33 @@ class FloorOrderService
         protected OrderPublicCodeGenerator $codes,
         protected OrderService $orders,
         protected OrderSaleService $orderSales,
+        protected ClientService $clients,
+        protected CompanyPermissionService $permissions,
     ) {}
 
-    public function open(Company $company, DiningTable $table, User $user, ?string $guestName = null, ?string $notes = null): Order
-    {
+    public function open(
+        Company $company,
+        DiningTable $table,
+        User $user,
+        ?string $guestName = null,
+        ?string $notes = null,
+        ?int $clientId = null,
+        ?string $guestPhone = null,
+    ): Order {
         $this->assertCompanyCanUseFloor($company);
 
-        return DB::transaction(function () use ($company, $table, $user, $guestName, $notes): Order {
+        return DB::transaction(function () use ($company, $table, $user, $guestName, $notes, $clientId, $guestPhone): Order {
             /** @var DiningTable $lockedTable */
             $lockedTable = DiningTable::query()->whereKey($table->getKey())->lockForUpdate()->firstOrFail();
             $this->assertTableCanOpen($company, $lockedTable);
 
             $label = $lockedTable->displayLabel();
             $guest = PublicBookingTextSanitizer::clientName($guestName);
+            $client = match (true) {
+                $clientId !== null => $this->findFloorClient($company, $user, $clientId),
+                $guestPhone !== null => $this->registerFloorClient($company, $user, $guest, $guestPhone),
+                default => null,
+            };
 
             $order = new Order([
                 'number' => $this->nextNumber($company),
@@ -51,7 +71,7 @@ class FloorOrderService
                 'status' => OrderStatus::Received,
                 'fulfillment' => OrderFulfillment::DineIn,
                 'channel' => OrderChannel::Floor,
-                'customer_name' => $guest ?? $label,
+                'customer_name' => $client?->name ?? $guest ?? $label,
                 'customer_phone' => null,
                 'customer_phone_normalized' => null,
                 'subtotal_cents' => 0,
@@ -62,6 +82,7 @@ class FloorOrderService
                 'table_id' => $lockedTable->getKey(),
             ]);
             $order->company()->associate($company);
+            $order->client()->associate($client);
             $order->openedBy()->associate($user);
             $order->save();
 
@@ -70,7 +91,66 @@ class FloorOrderService
             DB::afterCommit(fn () => event(new OrderCreated($order->fresh(['items', 'company', 'diningTable']) ?? $order)));
 
             return $order->fresh(['items', 'diningTable']) ?? $order;
-        });
+        }, 3);
+    }
+
+    public function findFloorClient(Company $company, User $user, int $clientId): Client
+    {
+        abort_unless($this->permissions->allows($user, $company, CompanyPermission::ViewClients), 403);
+
+        return Client::query()
+            ->whereBelongsTo($company)
+            ->where('is_active', true)
+            ->find($clientId)
+            ?? throw ValidationException::withMessages([
+                'selectedClientId' => 'Cliente indisponível. Selecione outro cadastro.',
+            ]);
+    }
+
+    protected function registerFloorClient(Company $company, User $user, ?string $name, string $phone): Client
+    {
+        abort_unless($this->permissions->allows($user, $company, CompanyPermission::CreateClients), 403);
+
+        if ($name === null) {
+            throw ValidationException::withMessages(['guestName' => 'Informe o nome do cliente.']);
+        }
+
+        $digits = PhoneNormalizer::normalize($phone);
+        if ($digits === null
+            || ! preg_match('/^[+0-9().\s-]{1,30}$/D', trim($phone))
+            || ! preg_match('/^(?:55)?[1-9][0-9]9[0-9]{8}$/D', $digits)) {
+            throw ValidationException::withMessages(['guestPhone' => 'Informe um celular válido com DDD.']);
+        }
+
+        // Serialize quick registrations in this company, including when the phone is new.
+        Company::query()->whereKey($company->getKey())->lockForUpdate()->firstOrFail();
+        $matches = Client::query()
+            ->whereBelongsTo($company)
+            ->whereIn('phone_normalized', PhoneNormalizer::candidates($digits))
+            ->lockForUpdate()
+            ->limit(2)
+            ->get();
+
+        if ($matches->isEmpty()) {
+            return $this->clients->create($company, [
+                'name' => $name,
+                'phone' => $digits,
+                'is_active' => true,
+                'whatsapp_confirmation_opt_in' => false,
+            ]);
+        }
+
+        $client = $matches->first();
+        if ($matches->count() === 1
+            && $client->is_active
+            && $this->permissions->allows($user, $company, CompanyPermission::ViewClients)
+            && Str::lower(Str::ascii(Str::squish($client->name))) === Str::lower(Str::ascii($name))) {
+            return $client;
+        }
+
+        throw ValidationException::withMessages([
+            'guestPhone' => 'Já existe um cadastro com esse celular. Confira o número ou busque o cliente existente.',
+        ]);
     }
 
     public function addItem(
@@ -286,7 +366,7 @@ class FloorOrderService
                 'transferred_at' => now()->toIso8601String(),
             ];
 
-            if ($locked->customer_name === $source->displayLabel()) {
+            if ($locked->client_id === null && $locked->customer_name === $source->displayLabel()) {
                 $locked->customer_name = $destination->displayLabel();
             }
 

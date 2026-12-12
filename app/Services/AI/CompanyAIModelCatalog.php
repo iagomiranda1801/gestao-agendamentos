@@ -10,6 +10,35 @@ use RuntimeException;
 
 class CompanyAIModelCatalog
 {
+    /** Chat completions needs both audio input and text output. The public catalog needs no customer key. */
+    public function audioModels(): array
+    {
+        $default = config('services.openrouter.audio_model');
+        $options = Cache::remember('openrouter:audio-chat-models', now()->addMinutes(15), function (): array {
+            try {
+                $rows = Http::acceptJson()->connectTimeout(2)->timeout(5)
+                    ->get(rtrim(config('services.openrouter.base_url'), '/').'/models', ['input_modalities' => 'audio'])
+                    ->throw()->json('data');
+                $models = [];
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    if (! is_array($row) || ! $this->supportsText('openrouter', $row)
+                        || ! in_array('audio', (array) data_get($row, 'architecture.input_modalities'), true)
+                        || ! is_string($row['id'] ?? null) || ! preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._:\/-]{0,119}$/D', $row['id'])) {
+                        continue;
+                    }
+                    $models[$row['id']] = $row['id'];
+                }
+                natcasesort($models);
+
+                return $models;
+            } catch (ConnectionException|RequestException) {
+                return [];
+            }
+        });
+
+        return [$default => $default.' (padrão)'] + $options;
+    }
+
     /** @return array<string, string> */
     public function models(int $companyId, string $provider, string $key, bool $refresh = false): array
     {

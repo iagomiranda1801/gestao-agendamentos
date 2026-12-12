@@ -2,12 +2,16 @@
 
 namespace App\Filament\App\Resources\Purchases\Pages;
 
+use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Resources\Concerns\EditsStockDocument;
+use App\Filament\App\Resources\Pages\EditRecord;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
+use App\Filament\App\Support\UsageGuide;
 use App\Models\Company;
 use App\Models\ExpenseCategory;
 use App\Models\Payable;
 use App\Models\StockDocument;
+use App\Models\UsageGuideProgress;
 use App\Services\Financial\PayableService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -16,7 +20,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use App\Filament\App\Resources\Pages\EditRecord;
+use Livewire\Attributes\Locked;
 
 class EditPurchase extends EditRecord
 {
@@ -26,12 +30,66 @@ class EditPurchase extends EditRecord
 
     protected static string $resource = PurchaseResource::class;
 
+    protected string $view = 'filament.app.pages.guided-purchase';
+
+    #[Locked]
+    public bool $purchaseGuideActive = false;
+
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+
+        if (request()->query('guia') === UsageGuide::Purchase->value && $this->canGuidePurchase()) {
+            $this->startPurchaseGuide();
+        }
+    }
+
+    public function hydrate(): void
+    {
+        parent::hydrate();
+
+        if ($this->purchaseGuideActive && ! $this->canGuidePurchase()) {
+            $this->closePurchaseGuide();
+        }
+    }
+
+    protected function canGuidePurchase(): bool
+    {
+        return UsageGuide::Purchase->allowed() && ($this->getRecord()->isDraft() || $this->getRecord()->isPosted());
+    }
+
+    public function startPurchaseGuide(): void
+    {
+        abort_unless($this->canGuidePurchase(), 403);
+        $this->purchaseGuideActive = true;
+        UsageGuideProgress::start(UsageGuide::Purchase);
+    }
+
+    public function closePurchaseGuide(): void
+    {
+        $this->purchaseGuideActive = false;
+        $this->dispatch('form-guide-closed');
+    }
+
     protected function getHeaderActions(): array
     {
+        $actions = $this->getStockDocumentHeaderActions();
+        foreach ($actions as $action) {
+            if ($action->getName() === 'post') {
+                $action->extraAttributes(['id' => 'purchase-post'])
+                    ->after(function (): void {
+                        if ($this->purchaseGuideActive && $this->getRecord()->isPosted()) {
+                            UsageGuideProgress::complete(UsageGuide::Purchase);
+                        }
+                    });
+            }
+        }
+
         return [
-            ...$this->getStockDocumentHeaderActions(),
+            ...$actions,
             Action::make('generatePayable')
                 ->label('Gerar conta a pagar')
+                ->extraAttributes(['id' => 'purchase-payable'])
                 ->icon('heroicon-o-credit-card')
                 ->color('primary')
                 ->visible(fn (): bool => $this->canGeneratePayable())
@@ -120,7 +178,7 @@ class EditPurchase extends EditRecord
         /** @var StockDocument $record */
         $record = $this->getRecord();
 
-        if (! $record->isPosted()) {
+        if (! RegisterExpensePage::canAccess() || ! $record->isPosted()) {
             return false;
         }
 

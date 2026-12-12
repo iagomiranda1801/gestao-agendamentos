@@ -6,6 +6,24 @@
 @source '../../../../resources/views/filament/app/**/*';
 @source '../../../../resources/views/components/agendaqui/**/*';
 
+[data-form-guide="purchase-supplier"] #purchase-supplier,
+[data-form-guide="purchase-date"] #purchase-date,
+[data-form-guide="purchase-items"] #purchase-items,
+[data-form-guide="purchase-total"] #purchase-total,
+[data-form-guide="guide-submit"] #guide-submit,
+[data-form-guide="category-name"] #category-name,
+[data-form-guide="category-parent"] #category-parent,
+[data-form-guide="category-type"] #category-type,
+[data-form-guide="category-result"] #category-result,
+[data-form-guide="expense-description"] #expense-description,
+[data-form-guide="expense-category"] #expense-category,
+[data-form-guide="expense-supplier"] #expense-supplier,
+[data-form-guide="expense-amount"] #expense-amount,
+[data-form-guide="expense-due"] #expense-due,
+[data-form-guide="expense-paid"] #expense-paid,
+[data-form-guide="expense-payment"] #expense-payment,
+.fi-page:has([data-form-guide="purchase-post"]) #purchase-post,
+.fi-page:has([data-form-guide="purchase-payable"]) #purchase-payable,
 [data-pos-guide-step="items"] [data-pos-guide-target="items"],
 [data-pos-guide-step="review"] [data-pos-guide-target="review"],
 [data-pos-guide-step="payment"] [data-pos-guide-target="payment"],
@@ -17,7 +35,16 @@
 [data-campaign-guide-step="audience"] [data-campaign-guide-target="audience"],
 [data-campaign-guide-step="message"] [data-campaign-guide-target="message"],
 [data-campaign-guide-step="delivery"] [data-campaign-guide-target="delivery"],
-[data-campaign-guide-step="review"] [data-campaign-guide-target="review"] {
+[data-campaign-guide-step="review"] [data-campaign-guide-target="review"],
+[data-automation-guide-step="birthday-settings"] [data-automation-guide-target="birthday-settings"],
+[data-automation-guide-step="birthday-message"] [data-automation-guide-target="birthday-message"],
+[data-automation-guide-step="win-back-settings"] [data-automation-guide-target="win-back-settings"],
+[data-automation-guide-step="win-back-message"] [data-automation-guide-target="win-back-message"],
+[data-automation-guide-step="review"] [data-automation-guide-target="review"],
+[data-client-guide-step="contact"] [data-client-guide-target="contact"],
+[data-client-guide-step="details"] [data-client-guide-target="details"],
+[data-client-guide-step="preferences"] [data-client-guide-target="preferences"],
+[data-client-guide-step="review"] [data-client-guide-target="review"] {
     outline: 2px solid var(--primary-500);
     outline-offset: 3px;
     border-radius: 0.5rem;
@@ -27,14 +54,20 @@
     scroll-margin-top: 15rem;
 }
 
+[data-form-guide] [id],
 [data-appointment-guide-step] [data-appointment-guide-target],
-[data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review) {
+[data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review),
+[data-automation-guide-step] :is([data-automation-guide-target], #automation-guide-review),
+[data-client-guide-step] :is([data-client-guide-target], #client-guide-review) {
     scroll-margin-top: 5rem;
 }
 
 @media (min-width: 64rem) {
+    [data-form-guide] [id],
     [data-appointment-guide-step] [data-appointment-guide-target],
-    [data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review) {
+    [data-campaign-guide-step] :is([data-campaign-guide-target], #campaign-guide-review),
+    [data-automation-guide-step] :is([data-automation-guide-target], #automation-guide-review),
+    [data-client-guide-step] :is([data-client-guide-target], #client-guide-review) {
         scroll-margin-top: 15rem;
     }
 }

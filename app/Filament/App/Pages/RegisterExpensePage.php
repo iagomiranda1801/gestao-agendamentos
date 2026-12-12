@@ -5,8 +5,11 @@ namespace App\Filament\App\Pages;
 use App\Enums\CompanyModule;
 use App\Enums\CompanyPermission;
 use App\Enums\PaymentMethod;
+use App\Filament\App\Concerns\FillsFromOperationsAssistant;
+use App\Filament\App\Concerns\HasFormGuide;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
+use App\Filament\App\Support\UsageGuide;
 use App\Models\Company;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialAccount;
@@ -34,8 +37,44 @@ use UnitEnum;
 
 class RegisterExpensePage extends Page
 {
+    use FillsFromOperationsAssistant;
+    use HasFormGuide;
     use RequiresCompanyModule;
     use RequiresCompanyPermission;
+
+    public const GUIDE = UsageGuide::Expense;
+
+    protected string $view = 'filament.app.pages.guided-form';
+
+    protected function guideSteps(): array
+    {
+        $paid = (bool) ($this->data['paid_now'] ?? false);
+        $canPay = CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments);
+
+        return [
+            ['expense-description', 'Descreva a despesa', 'Use uma descrição que identifique o gasto, como Energia elétrica de novembro.', ['data.description' => 'required']],
+            ['expense-category', 'Escolha a categoria', 'Selecione uma categoria ativa. Se precisar criar uma, procure o guia Criar uma categoria de despesa antes de registrar o gasto.', ['data.expense_category_id' => 'required']],
+            ['expense-supplier', 'Identifique o fornecedor', 'Escolha quem prestou o serviço ou forneceu o produto. Esse campo é opcional.'],
+            ['expense-amount', 'Confira o valor e as datas', 'Informe o valor original. Competência indica a qual período o gasto pertence, emissão é a data do documento e vencimento é o prazo para pagar.', [
+                'data.total_amount' => 'required|numeric|min:0.01',
+                'data.competence_date' => 'required',
+                'data.issue_date' => 'required',
+                'data.due_date' => 'required',
+            ]],
+            ['expense-paid', 'A despesa já foi paga?', $canPay
+                ? 'Ative Despesa paga agora se o dinheiro já saiu. Para deixar a conta em aberto, mantenha a opção desligada.'
+                : 'Seu acesso permite registrar uma conta em aberto. O pagamento deve ser registrado por alguém com permissão para pagar.'],
+            $paid && $canPay
+                ? ['expense-payment', 'Informe os dados do pagamento', 'Escolha a conta de saída e a forma de pagamento. Confira juros, multa, tarifa e desconto, se houver.', [
+                    'data.financial_account_id' => 'required',
+                    'data.method' => 'required',
+                ]]
+                : ['expense-due', 'Confira o vencimento', 'A conta ficará em aberto até que o pagamento seja registrado. Confira a data de vencimento.'],
+            ['guide-submit', 'Revise antes de registrar', $paid && $canPay
+                ? 'Confira conta e valores. Ao clicar em Registrar despesa, o sistema registrará também o pagamento e atualizará o saldo.'
+                : 'Confira categoria, valor e vencimento. Clique em Registrar despesa para criar uma conta a pagar em aberto.'],
+        ];
+    }
 
     protected static ?string $slug = 'registrar-despesa';
 
@@ -83,6 +122,7 @@ class RegisterExpensePage extends Page
             'fee_amount' => '0.00',
             'discount_amount' => '0.00',
         ]);
+        $this->afterFill();
     }
 
     public function save(): void
@@ -90,6 +130,8 @@ class RegisterExpensePage extends Page
         /** @var Company $company */
         $company = Filament::getTenant();
         $data = $this->form->getState();
+        $paidNow = (bool) ($data['paid_now'] ?? false);
+        abort_if($paidNow && ! CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments), 403);
 
         $category = ExpenseCategory::query()
             ->where('company_id', $company->getKey())
@@ -112,8 +154,8 @@ class RegisterExpensePage extends Page
                 'issue_date' => $data['issue_date'],
                 'competence_date' => $data['competence_date'],
                 'due_date' => $data['due_date'],
-                'paid_now' => (bool) $data['paid_now'],
-                'method' => PaymentMethod::from($data['method']),
+                'paid_now' => $paidNow,
+                'method' => $paidNow ? PaymentMethod::from($data['method']) : null,
                 'interest_amount' => $data['interest_amount'] ?? '0.00',
                 'penalty_amount' => $data['penalty_amount'] ?? '0.00',
                 'fee_amount' => $data['fee_amount'] ?? '0.00',
@@ -127,9 +169,13 @@ class RegisterExpensePage extends Page
             $account,
         );
 
+        $this->assistantReview = null;
+        $guided = $this->guideStep !== null;
+        $this->finishGuide();
+
         Notification::make()
             ->success()
-            ->title('Despesa registrada')
+            ->title($guided ? 'Guia concluído. Despesa registrada.' : 'Despesa registrada')
             ->send();
 
         $this->form->fill([
@@ -159,10 +205,12 @@ class RegisterExpensePage extends Page
                     ->schema([
                         TextInput::make('description')
                             ->label('Descrição')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-description'])
                             ->required()
                             ->maxLength(255),
                         Select::make('expense_category_id')
                             ->label('Categoria')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-category'])
                             ->options(fn (): array => ExpenseCategory::query()
                                 ->where('company_id', Filament::getTenant()?->getKey())
                                 ->where('is_active', true)
@@ -174,6 +222,7 @@ class RegisterExpensePage extends Page
                             ->native(false),
                         Select::make('supplier_id')
                             ->label('Fornecedor')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-supplier'])
                             ->options(fn (): array => Supplier::query()
                                 ->where('company_id', Filament::getTenant()?->getKey())
                                 ->where('is_active', true)
@@ -184,6 +233,7 @@ class RegisterExpensePage extends Page
                             ->native(false),
                         TextInput::make('total_amount')
                             ->label('Valor')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-amount'])
                             ->required()
                             ->numeric()
                             ->minValue(0.01)
@@ -198,14 +248,17 @@ class RegisterExpensePage extends Page
                             ->native(false),
                         DatePicker::make('due_date')
                             ->label('Data de vencimento')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-due'])
                             ->required()
                             ->native(false),
                         Toggle::make('paid_now')
                             ->label('Despesa paga agora')
+                            ->extraFieldWrapperAttributes(['id' => 'expense-paid'])
+                            ->disabled(fn (): bool => ! CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments))
                             ->live(),
                     ])
                     ->columns(2),
-                Section::make('Pagamento')
+                Section::make('Pagamento')->id('expense-payment')
                     ->schema([
                         Select::make('financial_account_id')
                             ->label('Conta financeira')
@@ -266,6 +319,7 @@ class RegisterExpensePage extends Page
         return [
             Action::make('save')
                 ->label('Registrar despesa')
+                ->extraAttributes(['id' => 'guide-submit'])
                 ->submit('save'),
         ];
     }

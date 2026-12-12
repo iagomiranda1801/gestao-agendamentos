@@ -22,6 +22,7 @@ class ExpenseCategoryForm
                     ->schema([
                         TextInput::make('name')
                             ->label('Nome')
+                            ->extraFieldWrapperAttributes(['id' => 'category-name'])
                             ->required()
                             ->maxLength(255)
                             ->scopedUnique(ignoreRecord: true),
@@ -31,6 +32,7 @@ class ExpenseCategoryForm
                             ->scopedUnique(ignoreRecord: true),
                         Select::make('parent_id')
                             ->label('Categoria pai')
+                            ->extraFieldWrapperAttributes(['id' => 'category-parent'])
                             ->relationship(
                                 name: 'parent',
                                 titleAttribute: 'name',
@@ -40,6 +42,7 @@ class ExpenseCategoryForm
                             ->preload(),
                         Select::make('type')
                             ->label('Tipo')
+                            ->extraFieldWrapperAttributes(['id' => 'category-type'])
                             ->options(ExpenseCategoryType::options())
                             ->required()
                             ->native(false),
@@ -49,6 +52,7 @@ class ExpenseCategoryForm
                             ->columnSpanFull(),
                         Toggle::make('affects_managerial_result')
                             ->label('Afeta resultado gerencial')
+                            ->extraFieldWrapperAttributes(['id' => 'category-result'])
                             ->default(true)
                             ->disabled(fn (?ExpenseCategory $record): bool => $record?->type === ExpenseCategoryType::StockPurchase),
                         TextInput::make('sort_order')

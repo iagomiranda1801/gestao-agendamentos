@@ -4,15 +4,22 @@
 >
     <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="min-w-0 space-y-0.5" role="status" aria-atomic="true">
-            <p class="text-xs font-medium text-primary-700 dark:text-primary-400">Me guie na tela · Passo {{ $number }} de 4</p>
+            <p class="text-xs font-medium text-primary-700 dark:text-primary-400">Me guie na tela · Passo {{ $number }} de {{ $totalSteps ?? 4 }}</p>
             <h2 class="text-base font-semibold">{{ $heading }}</h2>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ $instruction }}</p>
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center gap-2">
-            <x-filament::button tag="a" :href="'#'.$targetId" size="sm" color="gray" outlined>
-                {{ $jumpLabel }}
-            </x-filament::button>
+            @isset($targetId)
+                <x-filament::button tag="a" :href="'#'.$targetId" size="sm" color="gray" outlined>
+                    {{ $jumpLabel }}
+                </x-filament::button>
+            @endisset
+            @foreach ($guideChoices ?? [] as $label => $action)
+                <x-filament::button type="button" size="sm" color="gray" outlined wire:click="{{ $action }}" wire:loading.attr="disabled">
+                    {{ $label }}
+                </x-filament::button>
+            @endforeach
             @isset($advanceLabel)
                 <x-filament::button type="button" size="sm" wire:click="{{ $advanceAction }}" wire:loading.attr="disabled">
                     {{ $advanceLabel }}

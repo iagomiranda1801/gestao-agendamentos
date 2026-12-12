@@ -1,25 +1,39 @@
 @php
     use App\Filament\App\Pages\PointOfSalePage;
+    use App\Filament\App\Pages\UsageGuidesPage;
+    use App\Filament\App\Pages\WhatsAppAutomationsPage;
     use App\Filament\App\Resources\Appointments\Pages\CreateAppointment;
+    use App\Filament\App\Resources\Clients\Pages\CreateClient;
     use App\Filament\App\Resources\WhatsAppCampaigns\Pages\CreateWhatsAppCampaign;
+    use App\Support\CompanyTerminology;
+    use Filament\Support\Icons\Heroicon;
 
     $actions = $this::allowedActions();
+    $voice = app(\App\Services\AI\CompanyAudioService::class)->enabled(filament()->getTenant(), \App\Models\AudioUsage::ASSISTANT);
     $selected = collect($actions)->first(fn ($action) => $action->value === $selectedAction);
     $canGuideSale = PointOfSalePage::canGuideSale();
     $canGuideAppointment = CreateAppointment::canGuideAppointment();
     $canGuideCampaign = CreateWhatsAppCampaign::canGuideCampaign();
+    $canGuideAutomations = WhatsAppAutomationsPage::canGuideAutomations();
+    $canGuideClient = CreateClient::canGuideClient();
+    $clientLabel = CompanyTerminology::client(capitalized: false);
     $placeholder = $selected?->example() ?? match (true) {
         $canGuideAppointment => 'Me ensina a fazer um agendamento.',
         $canGuideSale => 'Me ensina a fazer uma venda no PDV.',
         $canGuideCampaign => 'Me ensina a criar uma campanha de WhatsApp.',
+        $canGuideAutomations => 'Me ensina a configurar as automações do WhatsApp.',
+        $canGuideClient => "Me ensina a cadastrar um {$clientLabel}.",
         default => ($actions[0] ?? null)?->example(),
     };
 @endphp
 
 <x-filament-panels::page>
-    @if ($canGuideSale || $canGuideAppointment || $canGuideCampaign)
+    @if (UsageGuidesPage::canAccess())
         <x-filament::section heading="Me guie na tela">
             <div class="space-y-4">
+                <x-filament::button tag="a" :href="UsageGuidesPage::getUrl()" color="gray" :icon="Heroicon::OutlinedAcademicCap">
+                    Ver todos os Guias de Uso
+                </x-filament::button>
                 @if ($canGuideAppointment)
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <p class="text-sm text-gray-600 dark:text-gray-300">Acompanhe o preenchimento de um agendamento na Agenda.</p>
@@ -50,17 +64,38 @@
                         >Aprender a criar campanha</x-filament::button>
                     </div>
                 @endif
+                @if ($canGuideAutomations)
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Configure as mensagens de aniversário e de reconquista de clientes.</p>
+                        <x-filament::button
+                            tag="a"
+                            :href="WhatsAppAutomationsPage::automationGuideUrl()"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                        >Aprender a configurar automações</x-filament::button>
+                    </div>
+                @endif
+                @if ($canGuideClient)
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-gray-600 dark:text-gray-300">Preencha os dados de contato e confira os aceites de WhatsApp.</p>
+                        <x-filament::button
+                            tag="a"
+                            :href="CreateClient::clientGuideUrl()"
+                            :icon="\Filament\Support\Icons\Heroicon::OutlinedAcademicCap"
+                        >Aprender a cadastrar {{ $clientLabel }}</x-filament::button>
+                    </div>
+                @endif
             </div>
         </x-filament::section>
     @endif
 
-    @if ($actions !== [])
+    @if ($actions !== [] || $voice)
     <x-filament::section
         heading="O que você quer fazer?"
-        description="Escreva seu pedido e confira o formulário preenchido antes de salvar."
+        :description="$voice ? 'Fale ou digite o pedido. Confira a transcrição e revise o formulário antes de salvar.' : 'Escreva seu pedido e confira o formulário preenchido antes de salvar.'"
     >
-        @if ($this->configured)
-            <form wire:submit="prepare" class="space-y-5">
+        @if ($this->configured || $voice)
+            <form wire:submit="prepare" class="space-y-5" x-data="{ busy: false }" x-on:audio-busy="busy = $event.detail">
+                @if ($this->configured && $actions !== [])
                 <div class="flex flex-wrap gap-2" role="group" aria-label="Escolher operação">
                     <x-filament::button
                         type="button"
@@ -86,6 +121,10 @@
                     @endforeach
                 </div>
 
+                @endif
+                @if ($voice)
+                    @include('filament.app.pages.partials.assistant-recorder')
+                @endif
                 <div class="space-y-2">
                     <label for="operations-assistant-request" class="text-sm font-medium">Seu pedido</label>
                     <textarea
@@ -106,15 +145,16 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-3">
-                    <x-filament::button type="submit" wire:loading.attr="disabled">
-                        Preparar formulário
+                    <x-filament::button type="submit" x-bind:disabled="busy" wire:loading.attr="disabled">
+                        {{ $actions === [] ? 'Abrir guia' : 'Preparar formulário' }}
                     </x-filament::button>
                     <span wire:loading wire:target="prepare" class="text-sm text-gray-500 dark:text-gray-400" role="status">
                         Preparando seu formulário…
                     </span>
                 </div>
             </form>
-        @else
+        @endif
+        @if (! $this->configured && $actions !== [])
             <div class="space-y-3">
                 <p class="text-sm text-gray-600 dark:text-gray-300">Configure o provedor, o modelo e a chave de IA da empresa para começar.</p>
                 @if (\App\Filament\App\Pages\SchedulingSettingsPage::canAccess())

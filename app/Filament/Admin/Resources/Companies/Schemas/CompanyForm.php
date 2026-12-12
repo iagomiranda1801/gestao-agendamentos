@@ -7,8 +7,10 @@ use App\Enums\CompanyModule;
 use App\Enums\CompanyProfile;
 use App\Enums\SubscriptionStatus;
 use App\Models\Company;
+use App\Services\AI\CompanyAIModelCatalog;
 use App\Services\Company\CompanySubscriptionService;
 use App\Support\CompanyDateTime;
+use App\Support\LaunchPlans;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
@@ -120,12 +122,77 @@ class CompanyForm
                             ->helperText('O perfil ou os atalhos preenchem uma sugestão. O valor é a soma dos módulos no ciclo.')
                             ->bulkToggleable(),
                     ]),
+                Section::make('Transcrição de Áudio')
+                    ->description('OpenRouter · A franquia é compartilhada entre os dois canais e renova no primeiro dia do mês no fuso da empresa.')
+                    ->visible(fn (Get $get): bool => in_array(CompanyModule::AudioTranscription->value, $get('enabled_modules') ?? [], true))
+                    ->columns(2)
+                    ->schema([
+                        Select::make('audio_key_source')
+                            ->label('Quem paga as transcrições?')
+                            ->options(['company' => 'Empresa · chave própria', 'platform' => 'Plataforma · usar meus créditos'])
+                            ->default('company')->required()->live()
+                            ->helperText(fn (Get $get): string => $get('audio_key_source') === 'platform'
+                                ? (filled(config('services.openrouter.api_key')) ? 'A plataforma pagará cada transcrição.' : 'Chave da plataforma ausente. Configure OPENROUTER_API_KEY no servidor.')
+                                : 'Se a chave da empresa falhar, os créditos da plataforma ficam protegidos.'),
+                        Select::make('audio_model')
+                            ->label('Modelo de transcrição')
+                            ->options(function (?Company $record): array {
+                                $models = app(CompanyAIModelCatalog::class)->audioModels();
+                                if (filled($record?->audio_model)) {
+                                    $models[$record->audio_model] ??= $record->audio_model.' (salvo)';
+                                }
+
+                                return $models;
+                            })
+                            ->afterStateHydrated(fn (Select $component, ?string $state) => $component->state($state ?: config('services.openrouter.audio_model')))
+                            ->default(fn () => config('services.openrouter.audio_model'))
+                            ->searchable()->required(),
+                        TextInput::make('audio_api_key')
+                            ->label('Chave OpenRouter exclusiva para áudio da empresa')
+                            ->password()->autocomplete('new-password')->maxLength(512)
+                            ->visible(fn (Get $get): bool => $get('audio_key_source') === 'company')
+                            ->helperText(function (?Company $record): string {
+                                if (filled($record?->getRawOriginal('audio_api_key'))) {
+                                    return 'Chave exclusiva já salva. Deixe em branco para mantê-la.';
+                                }
+
+                                return $record?->schedulingSetting()->where('ai_provider', 'openrouter')->whereNotNull('ai_api_key')->exists()
+                                    ? 'A empresa já tem OpenRouter. Deixe em branco para reutilizar a chave de atendimento.'
+                                    : 'Sem chave própria disponível. Informe a chave ou configure OpenRouter no atendimento da empresa.';
+                            })
+                            ->dehydrated(fn ($state): bool => filled($state))
+                            ->columnSpanFull(),
+                        Toggle::make('clear_audio_key')
+                            ->label('Remover chave exclusiva e voltar à chave de atendimento da empresa')
+                            ->visible(fn (Get $get, ?Company $record): bool => $get('audio_key_source') === 'company' && filled($record?->getRawOriginal('audio_api_key')))
+                            ->columnSpanFull(),
+                        Actions::make([
+                            Action::make('audioBasic')->label('Básico · 100 min')->color('gray')
+                                ->action(fn (Set $set) => $set('audio_monthly_minutes', 100)),
+                            Action::make('audioProfessional')->label('Profissional · 300 min')->color('gray')
+                                ->action(fn (Set $set) => $set('audio_monthly_minutes', 300)),
+                            Action::make('audioAdvanced')->label('Avançado · 1.000 min')->color('gray')
+                                ->action(fn (Set $set) => $set('audio_monthly_minutes', 1000)),
+                        ])->columnSpanFull(),
+                        TextInput::make('audio_max_seconds')->label('Duração máxima de cada áudio (segundos)')
+                            ->integer()->minValue(1)->maxValue((int) config('services.whatsapp_audio.max_seconds'))
+                            ->default(min(180, (int) config('services.whatsapp_audio.max_seconds')))->required(),
+                        TextInput::make('audio_monthly_minutes')->label('Franquia mensal (minutos)')
+                            ->integer()->minValue(1)->maxValue(1000000)->default(300)->required()
+                            ->helperText('Escolha um atalho ou digite o limite. Esta seleção não gera cobrança.'),
+                        Toggle::make('audio_whatsapp')->label('Áudio no WhatsApp')->default(true)
+                            ->helperText('Requer WhatsApp e atendimento ativo.'),
+                        Toggle::make('audio_assistant')->label('Microfone no Assistente IA')->default(true)
+                            ->helperText('Requer o módulo Assistente IA.'),
+                        Toggle::make('audio_alerts')->label('Avisar administradores ao atingir 80% e 100%')
+                            ->default(true)->columnSpanFull(),
+                    ]),
                 Section::make('Assinatura')
                     ->schema([
                         Placeholder::make('promotional_plan')
                             ->label('Plano promocional')
-                            ->visible(fn (?Company $record): bool => \App\Support\LaunchPlans::isLaunchPlan($record?->subscription_plan))
-                            ->content(fn (?Company $record): string => \App\Support\LaunchPlans::name($record?->subscription_plan).' — '.app(CompanySubscriptionService::class)->formatReais($record?->subscription_price_cents).'/mês — condição registrada no cadastro'),
+                            ->visible(fn (?Company $record): bool => LaunchPlans::isLaunchPlan($record?->subscription_plan))
+                            ->content(fn (?Company $record): string => LaunchPlans::name($record?->subscription_plan).' — '.app(CompanySubscriptionService::class)->formatReais($record?->subscription_price_cents).'/mês — condição registrada no cadastro'),
                         Select::make('subscription_status')
                             ->label('Status da assinatura')
                             ->options(SubscriptionStatus::options())

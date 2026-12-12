@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use App\Filament\App\Pages\Auth\Login as AppLogin;
 use App\Filament\App\Pages\Dashboard;
 use App\Filament\App\Support\WorkspaceNavigation;
+use App\Http\Controllers\TranscribeAssistantAudioController;
 use App\Http\Middleware\EnsureCompanySubscriptionIsActive;
 use App\Http\Middleware\EnsureNotSegmentHost;
 use App\Http\Middleware\EnsureSegmentHost;
@@ -30,6 +31,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AppPanelProvider extends PanelProvider
@@ -123,6 +125,10 @@ class AppPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
+            ->authenticatedTenantRoutes(function (): void {
+                Route::post('assistente-ia/audio', TranscribeAssistantAudioController::class)
+                    ->middleware('throttle:15,1')->name('assistant.audio');
+            })
             ->tenantMiddleware([
                 RedirectToSegmentPanel::class,
                 EnsureCompanySubscriptionIsActive::class,

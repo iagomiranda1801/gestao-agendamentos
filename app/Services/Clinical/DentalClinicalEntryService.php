@@ -123,6 +123,24 @@ class DentalClinicalEntryService
         });
     }
 
+    public function deleteDraft(Company $company, DentalClinicalEntry $entry, User $user): bool
+    {
+        return DB::transaction(function () use ($company, $entry, $user): bool {
+            $locked = $this->lockEntry($company, $entry);
+            $client = $this->clientFor($company, $locked);
+            $this->authorization->authorize($user, $company, CompanyPermission::WriteClinicalRecords, $client);
+            $this->assertDraftAndAuthor($locked, $user);
+
+            if (! $locked->delete()) {
+                return false;
+            }
+
+            $this->audit->record($company, $client, $user, 'clinical_entry.deleted', $locked);
+
+            return true;
+        });
+    }
+
     protected function lockEntry(Company $company, DentalClinicalEntry $entry): DentalClinicalEntry
     {
         return DentalClinicalEntry::query()->where('company_id', $company->getKey())

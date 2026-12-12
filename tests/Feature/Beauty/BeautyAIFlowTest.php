@@ -764,6 +764,7 @@ class BeautyAIFlowTest extends TestCase
     public function test_unrelated_audio_leaves_no_transcript_in_cache_or_history(): void
     {
         [$company, $instance] = $this->setupBeauty();
+        $company->update(['enabled_modules' => ['scheduling', 'whatsapp', 'audio_transcription'], 'audio_key_source' => 'platform']);
         config([
             'services.openrouter.api_key' => 'audio-test-key',
             'services.openrouter.base_url' => 'https://openrouter.test/api/v1',

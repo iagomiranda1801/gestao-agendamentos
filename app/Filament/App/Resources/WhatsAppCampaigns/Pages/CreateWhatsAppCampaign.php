@@ -2,13 +2,13 @@
 
 namespace App\Filament\App\Resources\WhatsAppCampaigns\Pages;
 
-use App\Enums\CompanyModule;
 use App\Enums\WhatsAppCampaignAudience;
 use App\Enums\WhatsAppCampaignStatus;
 use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Filament\App\Resources\WhatsAppCampaigns\WhatsAppCampaignResource;
+use App\Filament\App\Support\UsageGuide;
 use App\Models\Company;
-use App\Services\Company\CompanyModuleService;
+use App\Models\UsageGuideProgress;
 use App\Services\WhatsApp\Campaigns\WhatsAppCampaignService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -19,8 +19,6 @@ use Livewire\Attributes\Locked;
 
 class CreateWhatsAppCampaign extends CreateRecord
 {
-    private const CAMPAIGN_GUIDE = 'campanha-whatsapp';
-
     protected static string $resource = WhatsAppCampaignResource::class;
 
     protected string $view = 'filament.app.resources.whats-app-campaigns.create-whats-app-campaign';
@@ -33,24 +31,21 @@ class CreateWhatsAppCampaign extends CreateRecord
 
     public static function canGuideCampaign(): bool
     {
-        $company = Filament::getTenant();
-
-        return $company instanceof Company
-            && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
-            && WhatsAppCampaignResource::canViewAny()
-            && WhatsAppCampaignResource::canCreate();
+        return UsageGuide::Campaign->allowed();
     }
 
     public static function campaignGuideUrl(): string
     {
-        return WhatsAppCampaignResource::getUrl('create', ['guia' => self::CAMPAIGN_GUIDE]);
+        return UsageGuide::Campaign->url();
     }
 
     public function mount(): void
     {
         parent::mount();
 
-        $this->campaignGuideActive = request()->query('guia') === self::CAMPAIGN_GUIDE && static::canGuideCampaign();
+        if (request()->query('guia') === UsageGuide::Campaign->value && static::canGuideCampaign()) {
+            $this->startCampaignGuide();
+        }
     }
 
     public function hydrate(): void
@@ -67,6 +62,7 @@ class CreateWhatsAppCampaign extends CreateRecord
         abort_unless(static::canGuideCampaign(), 403);
 
         $this->campaignGuideActive = true;
+        UsageGuideProgress::start(UsageGuide::Campaign);
     }
 
     public function closeCampaignGuide(): void
@@ -143,6 +139,13 @@ class CreateWhatsAppCampaign extends CreateRecord
     public function campaignSubmitLabel(): string
     {
         return ($this->data['delivery_type'] ?? null) === 'scheduled' ? 'Agendar campanha' : 'Colocar na fila de envio';
+    }
+
+    protected function afterCreate(): void
+    {
+        if ($this->campaignGuideActive) {
+            UsageGuideProgress::complete(UsageGuide::Campaign);
+        }
     }
 
     protected function getCreatedNotificationTitle(): ?string

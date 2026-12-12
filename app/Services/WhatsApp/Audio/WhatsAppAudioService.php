@@ -2,14 +2,15 @@
 
 namespace App\Services\WhatsApp\Audio;
 
+use App\Models\AudioUsage;
 use App\Models\Company;
-use App\Models\CompanySchedulingSetting;
 use App\Models\TattooAiMessage;
-use App\Services\AI\OpenRouterAudioTranscriber;
+use App\Services\AI\CompanyAudioService;
 use App\Services\WhatsApp\EvolutionApiClient;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Laravel\Telescope\Telescope;
 use Throwable;
 
 /**
@@ -20,7 +21,7 @@ class WhatsAppAudioService
 {
     public function __construct(
         protected EvolutionApiClient $evolution,
-        protected OpenRouterAudioTranscriber $transcriber,
+        protected CompanyAudioService $audio,
     ) {}
 
     /**
@@ -29,8 +30,12 @@ class WhatsAppAudioService
     public function transcribe(Company $company, string $instanceName, string $messageId, ?int $seconds = null, ?int $bytes = null,
         bool $retainTranscript = true): AudioTranscription
     {
-        if (! (bool) config('services.whatsapp_audio.enabled', true)) {
-            return AudioTranscription::failure(AudioTranscription::UNAVAILABLE, $seconds);
+        $company = $company->fresh();
+        if (! $company || ! $this->audio->enabled($company, AudioUsage::WHATSAPP)) {
+            return AudioTranscription::failure(AudioTranscription::DISABLED, $seconds);
+        }
+        if (blank($messageId) || $seconds === null || $seconds < 1) {
+            return AudioTranscription::failure(AudioTranscription::FAILED);
         }
 
         $cacheKey = "wa:audio:{$company->getKey()}:{$messageId}";
@@ -48,7 +53,7 @@ class WhatsAppAudioService
                     $stored->transcription_input_tokens, $stored->transcription_output_tokens, $stored->audio_seconds);
             }
 
-            $result = $this->run($company, $instanceName, $messageId, $seconds, $bytes);
+            $result = Telescope::withoutRecording(fn () => $this->run($company, $instanceName, $messageId, $seconds, $bytes));
             if ($retainTranscript && $result->isOk()) {
                 Cache::put($cacheKey, $result->toArray(), now()->addDay());
             }
@@ -59,7 +64,7 @@ class WhatsAppAudioService
 
     protected function run(Company $company, string $instanceName, string $messageId, ?int $seconds, ?int $bytes): AudioTranscription
     {
-        $maxSeconds = (int) config('services.whatsapp_audio.max_seconds', 180);
+        $maxSeconds = $this->audio->maxSeconds($company);
         $maxBytes = (int) config('services.whatsapp_audio.max_bytes', 10 * 1024 * 1024);
         $context = ['company_id' => $company->getKey(), 'message_id' => $messageId, 'audio_seconds' => $seconds];
 
@@ -69,8 +74,7 @@ class WhatsAppAudioService
             return AudioTranscription::failure(AudioTranscription::TOO_LONG, $seconds);
         }
 
-        $apiKey = $this->apiKey($company);
-        if ($apiKey === null) {
+        if (! $this->audio->hasKey($company)) {
             Log::warning('WhatsApp audio skipped: no OpenRouter key available.', $context);
 
             return AudioTranscription::failure(AudioTranscription::UNAVAILABLE, $seconds);
@@ -88,27 +92,13 @@ class WhatsAppAudioService
                 return AudioTranscription::failure(AudioTranscription::TOO_LONG, $seconds);
             }
 
-            $transcript = $this->transcriber->transcribe($binary, $this->format($media['mimetype']), $apiKey, $context);
+            return $this->audio->transcribe($company, AudioUsage::WHATSAPP, $instanceName.':'.$messageId,
+                $binary, $this->format($media['mimetype']), $seconds);
         } catch (Throwable $exception) {
             Log::warning('WhatsApp audio could not be transcribed.', $context + ['error_type' => $exception::class]);
 
             return AudioTranscription::failure(AudioTranscription::FAILED, $seconds);
         }
-
-        return AudioTranscription::ok($transcript['text'], $transcript['model'], $transcript['input_tokens'], $transcript['output_tokens'], $seconds);
-    }
-
-    /** Chave da própria empresa se ela usa OpenRouter; senão a chave da plataforma. */
-    protected function apiKey(Company $company): ?string
-    {
-        $setting = CompanySchedulingSetting::query()->where('company_id', $company->getKey())->first();
-        if ($setting && $setting->ai_provider === 'openrouter' && filled($setting->ai_api_key)) {
-            return (string) $setting->ai_api_key;
-        }
-
-        $platform = config('services.openrouter.api_key');
-
-        return filled($platform) ? (string) $platform : null;
     }
 
     protected function format(?string $mimetype): string

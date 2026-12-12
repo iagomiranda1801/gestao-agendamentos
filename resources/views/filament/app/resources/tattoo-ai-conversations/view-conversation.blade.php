@@ -45,10 +45,15 @@
                     <div class="tattoo-chat-row {{ $outgoing ? 'is-outgoing' : 'is-incoming' }}" wire:key="tattoo-chat-message-{{ $message->id }}">
                         <article class="tattoo-chat-bubble {{ $outgoing ? 'is-outgoing' : 'is-incoming' }}">
                             <div class="tattoo-chat-sender">{{ $outgoing ? ($manual ? 'Equipe' : 'IA') : 'Cliente' }}</div>
+                            @if ($message->source === 'audio')
+                                <div class="tattoo-chat-meta">Áudio transcrito @if ($message->audio_seconds) · {{ $message->audio_seconds }} s @endif</div>
+                            @elseif ($message->source === 'audio_failed')
+                                <div class="tattoo-chat-meta">Falha na transcrição</div>
+                            @endif
                             @if (filled($message->body))
                                 <div class="tattoo-chat-text">{{ $message->body }}</div>
                             @endif
-                            @if ($message->media_mime)
+                            @if ($message->media_mime && ! str_starts_with($message->media_mime, 'audio/'))
                                 <div class="tattoo-chat-attachment">
                                     @if ($attachmentUrl)
                                         <a href="{{ $attachmentUrl }}" target="_blank" rel="noopener noreferrer">

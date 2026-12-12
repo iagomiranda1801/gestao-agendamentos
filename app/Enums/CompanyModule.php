@@ -13,6 +13,8 @@ enum CompanyModule: string
     case WhatsApp = 'whatsapp';
     case Marketing = 'marketing';
     case Orders = 'orders';
+    case AudioTranscription = 'audio_transcription';
+    case UsageGuides = 'usage_guides';
     case AiAssistant = 'ai_assistant';
 
     public function label(): string
@@ -27,6 +29,8 @@ enum CompanyModule: string
             self::WhatsApp => 'WhatsApp operacional',
             self::Marketing => 'Marketing',
             self::Orders => 'Pedidos',
+            self::AudioTranscription => 'Transcrição de Áudio',
+            self::UsageGuides => 'Guias de Uso',
             self::AiAssistant => 'Assistente IA',
         };
     }
@@ -43,7 +47,9 @@ enum CompanyModule: string
             self::WhatsApp => 'Conexão do WhatsApp e mensagens operacionais de agendamento.',
             self::Marketing => 'Campanhas, automações de reconquista, listas e comunicação promocional com clientes.',
             self::Orders => 'Cardápio online, pedidos para retirada ou entrega e tela da cozinha.',
-            self::AiAssistant => 'Preenchimento assistido de clientes, produtos e rascunhos de compra. Liberação manual por empresa.',
+            self::AudioTranscription => 'Converte voz em texto pelo OpenRouter. Configure a chave, os canais e a franquia nesta página.',
+            self::UsageGuides => 'Tutoriais interativos nas telas da empresa, com progresso individual. Funciona sem o Assistente IA.',
+            self::AiAssistant => 'Preenchimento assistido de clientes, produtos, compras e despesas. Liberação manual por empresa.',
         };
     }
 
@@ -73,7 +79,7 @@ enum CompanyModule: string
     /** @return list<self> */
     public static function standardModules(): array
     {
-        return array_values(array_filter(self::cases(), fn (self $module): bool => $module !== self::AiAssistant));
+        return array_values(array_filter(self::cases(), fn (self $module): bool => ! in_array($module, [self::AiAssistant, self::UsageGuides, self::AudioTranscription], true)));
     }
 
     /**

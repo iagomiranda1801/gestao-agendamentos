@@ -24,7 +24,7 @@ class PointOfSalePageTest extends TestCase
 
     public function test_sale_guide_advances_through_the_real_sale_and_finishes_after_a_successful_save(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['sales', 'finance', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'finance', 'usage_guides']]);
         $account = $this->createFinancialAccount($company);
         $product = Product::factory()->forCompany($company)->sellable()->create([
             'sale_price' => '39.90',
@@ -69,7 +69,7 @@ class PointOfSalePageTest extends TestCase
 
     public function test_starting_or_closing_the_guide_preserves_an_existing_cart_and_requires_the_module(): void
     {
-        $company = $this->createCompany(['enabled_modules' => ['sales', 'ai_assistant']]);
+        $company = $this->createCompany(['enabled_modules' => ['sales', 'usage_guides']]);
         $product = Product::factory()->forCompany($company)->sellable()->create(['tracks_stock' => false]);
         $user = $this->createCompanyUser($company);
         $this->authenticateForAppTenant($user, $company);

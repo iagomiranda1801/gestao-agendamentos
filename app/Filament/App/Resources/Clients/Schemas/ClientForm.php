@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Resources\Clients\Schemas;
 
+use App\Filament\App\Resources\Clients\Pages\CreateClient;
 use App\Models\Company;
 use App\Support\CompanyTerminology;
 use App\Support\Cpf;
@@ -26,19 +27,25 @@ class ClientForm
                     ->schema([
                         TextInput::make('name')
                             ->label('Nome')
+                            ->extraFieldWrapperAttributes(['id' => 'client-guide-contact', 'data-client-guide-target' => 'contact'])
+                            ->live(onBlur: true, condition: fn ($livewire): bool => $livewire instanceof CreateClient && $livewire->clientGuideProgress !== null)
                             ->required()
                             ->maxLength(255),
                         TextInput::make('phone')
                             ->label('WhatsApp / Telefone')
                             ->tel()
+                            ->extraFieldWrapperAttributes(['data-client-guide-target' => 'contact'])
+                            ->live(onBlur: true, condition: fn ($livewire): bool => $livewire instanceof CreateClient && $livewire->clientGuideProgress !== null)
                             ->required()
                             ->maxLength(255),
                         TextInput::make('email')
                             ->label('E-mail')
+                            ->extraFieldWrapperAttributes(['id' => 'client-guide-details', 'data-client-guide-target' => 'details'])
                             ->email()
                             ->maxLength(255),
                         TextInput::make('document')
                             ->label('CPF')
+                            ->extraFieldWrapperAttributes(['data-client-guide-target' => 'details'])
                             ->mask('999.999.999-99')
                             ->maxLength(14)
                             ->dehydrateStateUsing(fn (?string $state): ?string => Cpf::normalize($state))
@@ -50,6 +57,7 @@ class ClientForm
                             ->scopedUnique(ignoreRecord: true),
                         DatePicker::make('birth_date')
                             ->label('Data de nascimento')
+                            ->extraFieldWrapperAttributes(['data-client-guide-target' => 'details'])
                             ->maxDate(now())
                             ->native(false),
                     ])
@@ -65,10 +73,12 @@ class ClientForm
                             ->default(true),
                         Toggle::make('whatsapp_confirmation_opt_in')
                             ->label('Aceita confirmações no WhatsApp')
+                            ->extraFieldWrapperAttributes(['id' => 'client-guide-preferences', 'data-client-guide-target' => 'preferences'])
                             ->helperText('Confirmação de agendamento e avisos de alteração de horário. Já vem ligado; desligue se '.CompanyTerminology::client(capitalized: false).' não autorizar.')
                             ->default(true),
                         Toggle::make('whatsapp_marketing_opt_in')
                             ->label('Aceita campanhas no WhatsApp')
+                            ->extraFieldWrapperAttributes(['data-client-guide-target' => 'preferences'])
                             ->helperText('Somente mensagens promocionais. Confirmações usam o aceite acima.')
                             ->default(false),
                     ]),

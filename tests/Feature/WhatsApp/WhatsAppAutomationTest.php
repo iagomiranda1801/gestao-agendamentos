@@ -8,6 +8,7 @@ use App\Enums\WhatsAppAutomationSendStatus;
 use App\Enums\WhatsAppAutomationType;
 use App\Enums\WhatsAppCampaignAudience;
 use App\Events\AppointmentRescheduled;
+use App\Filament\App\Pages\WhatsAppAutomationsPage;
 use App\Jobs\SendWhatsAppAfterSalesJob;
 use App\Models\Appointment;
 use App\Models\Attendance;
@@ -23,12 +24,90 @@ use App\Support\VehiclePlate;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
 use Tests\Concerns\CreatesSchedulingFixtures;
 use Tests\TestCase;
 
 class WhatsAppAutomationTest extends TestCase
 {
     use CreatesSchedulingFixtures;
+
+    public function test_automation_guide_walks_through_a_birthday_rule_and_saves_only_after_review(): void
+    {
+        Queue::fake();
+        $company = $this->createSchedulingCompany(['enabled_modules' => ['marketing', 'usage_guides']]);
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+        $service = app(WhatsAppAutomationService::class);
+
+        $page = Livewire::withQueryParams(['guia' => 'automacoes-whatsapp'])
+            ->test(WhatsAppAutomationsPage::class)
+            ->assertSee('Passo 1 de 4')
+            ->assertSee('Escolha a automação')
+            ->call('chooseAutomationGuideType', 'birthday')
+            ->assertSee('Passo 2 de 4')
+            ->assertSeeHtml('href="#automation-guide-birthday-settings"')
+            ->fillForm(['birthday_enabled' => true, 'birthday_send_hour' => '10:15'])
+            ->call('advanceAutomationGuide')
+            ->assertSee('Passo 3 de 4')
+            ->assertSeeHtml('href="#automation-guide-birthday-message"')
+            ->fillForm(['birthday_message_template' => '', 'birthday_coupon_text' => '10% no próximo atendimento'])
+            ->call('advanceAutomationGuide')
+            ->assertSee('Passo 4 de 4')
+            ->assertSeeHtml('href="#automation-guide-review"')
+            ->assertSeeHtml('id="automation-guide-review"')
+            ->call('save')
+            ->assertHasFormErrors(['birthday_message_template' => 'required'])
+            ->assertSee('Passo 4 de 4');
+        $this->assertFalse($service->getOrCreate($company, WhatsAppAutomationType::Birthday)->is_enabled);
+
+        $page->fillForm(['birthday_message_template' => 'Feliz aniversário, {nome}! {cupom}'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSet('automationGuideStep', null)
+            ->assertNotified('Guia concluído. Automações salvas.');
+
+        $birthday = $service->getOrCreate($company, WhatsAppAutomationType::Birthday);
+        $this->assertTrue($birthday->is_enabled);
+        $this->assertSame('10:15:00', $birthday->quiet_hours_start);
+        $this->assertSame('Feliz aniversário, {nome}! {cupom}', $birthday->message_template);
+        $this->assertSame('10% no próximo atendimento', $birthday->coupon_text);
+        $this->assertFalse($service->getOrCreate($company, WhatsAppAutomationType::WinBack)->is_enabled);
+        $this->assertDatabaseEmpty('whatsapp_automation_sends');
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_automation_guide_highlights_win_back_and_can_be_closed_without_losing_the_form(): void
+    {
+        $company = $this->createSchedulingCompany(['enabled_modules' => ['marketing', 'usage_guides']]);
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+
+        Livewire::test(WhatsAppAutomationsPage::class)
+            ->call('startAutomationGuide')
+            ->assertSee('Passo 1 de 4')
+            ->call('chooseAutomationGuideType', 'win_back')
+            ->assertSee('Defina as condições de reconquista')
+            ->assertSeeHtml('href="#automation-guide-win-back-settings"')
+            ->fillForm(['delay_value' => 45, 'message_template' => 'Hora de voltar, {nome}.'])
+            ->call('advanceAutomationGuide')
+            ->assertSeeHtml('href="#automation-guide-win-back-message"')
+            ->call('closeAutomationGuide')
+            ->assertFormSet(['delay_value' => 45, 'message_template' => 'Hora de voltar, {nome}.'])
+            ->assertDontSee('Passo 3 de 4');
+
+        $automation = app(WhatsAppAutomationService::class)->getOrCreate($company, WhatsAppAutomationType::WinBack);
+        $this->assertSame(30, $automation->delay_value);
+        $this->assertFalse($automation->is_enabled);
+
+        $company->update(['enabled_modules' => ['marketing']]);
+        $this->authenticateForAppTenant($admin, $company->refresh());
+        Livewire::withQueryParams(['guia' => 'automacoes-whatsapp'])
+            ->test(WhatsAppAutomationsPage::class)
+            ->assertDontSee('Me guie na tela')
+            ->call('startAutomationGuide')
+            ->assertForbidden();
+    }
 
     protected function setUp(): void
     {

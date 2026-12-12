@@ -12,6 +12,7 @@ use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Support\PointOfSaleCart;
 use App\Filament\App\Support\QuickCreateFields;
+use App\Filament\App\Support\UsageGuide;
 use App\Filament\Concerns\NotifiesValidationErrors;
 use App\Models\Client;
 use App\Models\Company;
@@ -19,7 +20,7 @@ use App\Models\FinancialAccount;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Service;
-use App\Services\Company\CompanyModuleService;
+use App\Models\UsageGuideProgress;
 use App\Services\Sales\SaleService;
 use App\Support\CurrentCompanyAccess;
 use BackedEnum;
@@ -53,8 +54,6 @@ class PointOfSalePage extends Page
     use RequiresCompanyModule;
     use RequiresCompanyPermission;
     use WithPagination;
-
-    private const SALE_GUIDE = 'venda-pdv';
 
     protected static ?string $slug = 'pdv';
 
@@ -106,23 +105,21 @@ class PointOfSalePage extends Page
 
     public static function canGuideSale(): bool
     {
-        $company = Filament::getTenant();
-
-        return $company instanceof Company
-            && static::canAccess()
-            && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant);
+        return UsageGuide::Sale->allowed();
     }
 
     public static function saleGuideUrl(): string
     {
-        return static::getUrl(['guia' => self::SALE_GUIDE]);
+        return UsageGuide::Sale->url();
     }
 
     public function mount(): void
     {
         $this->company();
         $this->fillDefaultForm();
-        $this->saleGuideActive = request()->query('guia') === self::SALE_GUIDE && static::canGuideSale();
+        if (request()->query('guia') === UsageGuide::Sale->value && static::canGuideSale()) {
+            $this->startSaleGuide();
+        }
     }
 
     public function hydrate(): void
@@ -139,6 +136,7 @@ class PointOfSalePage extends Page
 
         $this->saleGuideActive = true;
         $this->guidedSaleId = null;
+        UsageGuideProgress::start(UsageGuide::Sale);
     }
 
     public function closeSaleGuide(): void
@@ -452,6 +450,7 @@ class PointOfSalePage extends Page
 
         if ($this->saleGuideActive) {
             $this->guidedSaleId = (int) $sale->getKey();
+            UsageGuideProgress::complete(UsageGuide::Sale);
         }
 
         $this->fillDefaultForm();

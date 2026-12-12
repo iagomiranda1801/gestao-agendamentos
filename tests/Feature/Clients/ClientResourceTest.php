@@ -12,6 +12,8 @@ use App\Filament\App\Resources\Clients\Pages\ViewPatientRecord;
 use App\Models\Client;
 use App\Policies\ClientPolicy;
 use App\Services\Client\ClientService;
+use App\Support\Segment;
+use Filament\Facades\Filament;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -19,6 +21,78 @@ use Tests\TestCase;
 
 class ClientResourceTest extends TestCase
 {
+    public function test_client_guide_highlights_the_fields_and_creates_the_client_after_validation(): void
+    {
+        $company = $this->createCompany([
+            'business_profile' => CompanyProfile::Salon,
+            'enabled_modules' => ['scheduling', 'usage_guides'],
+        ]);
+        $this->authenticateForAppTenant($this->createCompanyUser($company), $company);
+        Filament::setCurrentPanel(Segment::panelId('salon'));
+
+        Livewire::test(ListClients::class)
+            ->assertActionVisible('clientGuide')
+            ->assertActionHasUrl('clientGuide', CreateClient::clientGuideUrl());
+
+        $page = Livewire::withQueryParams(['guia' => 'novo-cliente'])
+            ->test(CreateClient::class)
+            ->assertSee('Passo 1 de 4')
+            ->assertSeeHtml('href="#client-guide-contact"')
+            ->fillForm(['name' => 'Ana Guia'])
+            ->assertSee('Passo 1 de 4')
+            ->fillForm(['phone' => '(11) 99999-1280'])
+            ->assertSee('Passo 2 de 4')
+            ->assertSeeHtml('href="#client-guide-details"')
+            ->fillForm(['email' => 'invalido'])
+            ->call('advanceClientGuide')
+            ->assertSee('Passo 3 de 4')
+            ->assertSeeHtml('href="#client-guide-preferences"')
+            ->fillForm(['whatsapp_confirmation_opt_in' => false, 'whatsapp_marketing_opt_in' => true])
+            ->call('advanceClientGuide')
+            ->assertSee('Passo 4 de 4')
+            ->assertSeeHtml('id="client-guide-review"')
+            ->call('create')
+            ->assertHasFormErrors(['email' => 'email'])
+            ->assertSee('Passo 4 de 4');
+        $this->assertDatabaseEmpty('clients');
+
+        $page->fillForm(['email' => null])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $client = Client::query()->sole();
+        $this->assertSame($company->id, $client->company_id);
+        $this->assertSame('Ana Guia', $client->name);
+        $this->assertSame('11999991280', $client->phone_normalized);
+        $this->assertFalse($client->whatsapp_confirmation_opt_in);
+        $this->assertTrue($client->whatsapp_marketing_opt_in);
+        $this->assertNull($client->birth_date);
+        $this->assertContains('Guia concluído. Cadastro criado.', array_column(session()->get('filament.notifications', []), 'title'));
+    }
+
+    public function test_closing_the_client_guide_preserves_the_form_and_the_guide_requires_the_assistant_module(): void
+    {
+        $company = $this->createCompany(['enabled_modules' => ['scheduling', 'usage_guides']]);
+        $admin = $this->createCompanyUser($company);
+        $this->authenticateForAppTenant($admin, $company);
+
+        Livewire::test(CreateClient::class)
+            ->fillForm(['name' => 'Cadastro em andamento', 'phone' => '11999991281'])
+            ->call('startClientGuide')
+            ->assertSee('Passo 2 de 4')
+            ->call('closeClientGuide')
+            ->assertDontSee('Passo 2 de 4')
+            ->assertFormSet(['name' => 'Cadastro em andamento', 'phone' => '11999991281']);
+
+        $company->update(['enabled_modules' => ['scheduling']]);
+        $this->authenticateForAppTenant($admin, $company->refresh());
+        Livewire::withQueryParams(['guia' => 'novo-cliente'])
+            ->test(CreateClient::class)
+            ->assertDontSee('Me guie na tela')
+            ->call('startClientGuide')
+            ->assertForbidden();
+    }
+
     public function test_company_admin_can_list_clients(): void
     {
         $company = $this->createCompany(['slug' => 'estudio-ana']);

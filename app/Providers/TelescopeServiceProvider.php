@@ -20,7 +20,9 @@ class TelescopeServiceProvider extends TelescopeApplicationServiceProvider
         $isLocal = $this->app->environment('local');
 
         Telescope::filter(function (IncomingEntry $entry) use ($isLocal) {
-            if ($entry->type === EntryType::REQUEST && request()->attributes->getBoolean('redact_evolution_diagnostics')) {
+            if ($entry->type === EntryType::REQUEST && (request()->attributes->getBoolean('redact_evolution_diagnostics')
+                || request()->routeIs('filament.*.assistant.audio')
+                || str_contains(json_encode(request()->input('components', [])) ?: '', 'audio_api_key'))) {
                 return false;
             }
 

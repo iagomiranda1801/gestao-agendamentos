@@ -5,6 +5,12 @@ namespace App\Services\WhatsApp\Audio;
 /** Resultado da tentativa de transcrever uma nota de voz do WhatsApp. */
 final class AudioTranscription
 {
+    public const LIMIT = 'limit';
+
+    public const DISABLED = 'disabled';
+
+    public const DUPLICATE = 'duplicate';
+
     public const OK = 'ok';
 
     public const TOO_LONG = 'too_long';
@@ -45,9 +51,11 @@ final class AudioTranscription
     /** Resposta educada para o cliente quando não dá para usar o áudio. */
     public function notice(): string
     {
-        return $this->status === self::TOO_LONG
-            ? 'Seu áudio ficou longo demais pra eu ouvir por aqui. Pode mandar um áudio mais curto (até 3 minutos) ou escrever pra mim?'
-            : 'Não consegui ouvir o áudio, pode me mandar por escrito?';
+        return match ($this->status) {
+            self::TOO_LONG => 'Seu áudio ficou longo demais pra eu ouvir por aqui. Pode mandar um áudio mais curto ou escrever pra mim?',
+            self::DISABLED, self::LIMIT => 'Por aqui estou atendendo por texto. Pode me mandar sua mensagem por escrito?',
+            default => 'Não consegui ouvir o áudio, pode me mandar por escrito?',
+        };
     }
 
     /** @return array<string, mixed> */

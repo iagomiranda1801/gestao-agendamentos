@@ -3,6 +3,7 @@
 namespace App\Filament\App\Concerns;
 
 use App\Filament\App\Pages\OperationsAssistantPage;
+use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Support\AssistantAction;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Support\Htmlable;
@@ -28,7 +29,8 @@ trait FillsFromOperationsAssistant
             || $entry['expires_at'] <= now()->timestamp
             || $entry['company_id'] !== (int) Filament::getTenant()->getKey()
             || $entry['user_id'] !== auth()->id()
-            || $action->resource() !== static::getResource()) {
+            || ! $action->isAllowed()
+            || $action->resource() !== ($this instanceof RegisterExpensePage ? RegisterExpensePage::class : static::getResource())) {
             $this->assistantReview = 'O preenchimento está indisponível. Você pode preencher o formulário ou pedir um novo ao Assistente IA.';
 
             return;

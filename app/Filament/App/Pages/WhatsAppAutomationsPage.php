@@ -7,7 +7,9 @@ use App\Enums\CompanyPermission;
 use App\Enums\WhatsAppAutomationType;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
+use App\Filament\App\Support\UsageGuide;
 use App\Models\Company;
+use App\Models\UsageGuideProgress;
 use App\Policies\WhatsAppAutomationPolicy;
 use App\Services\Company\CompanyModuleService;
 use App\Services\WhatsApp\Automations\WhatsAppAutomationService;
@@ -28,6 +30,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Livewire\Attributes\Locked;
 use UnitEnum;
 
 class WhatsAppAutomationsPage extends Page
@@ -45,10 +48,18 @@ class WhatsAppAutomationsPage extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPath;
 
+    protected string $view = 'filament.app.pages.whatsapp-automations';
+
     /**
      * @var array<string, mixed>|null
      */
     public ?array $data = [];
+
+    #[Locked]
+    public ?int $automationGuideStep = null;
+
+    #[Locked]
+    public ?WhatsAppAutomationType $automationGuideType = null;
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
@@ -73,6 +84,16 @@ class WhatsAppAutomationsPage extends Page
         }
 
         return CurrentCompanyAccess::allows(CompanyPermission::ManageAutomations);
+    }
+
+    public static function canGuideAutomations(): bool
+    {
+        return UsageGuide::Automations->allowed();
+    }
+
+    public static function automationGuideUrl(): string
+    {
+        return UsageGuide::Automations->url();
     }
 
     public function mount(): void
@@ -105,6 +126,51 @@ class WhatsAppAutomationsPage extends Page
         }
 
         $this->form->fill($data);
+
+        if (request()->query('guia') === UsageGuide::Automations->value && static::canGuideAutomations()) {
+            $this->startAutomationGuide();
+        }
+    }
+
+    public function hydrate(): void
+    {
+        if ($this->automationGuideStep !== null && ! static::canGuideAutomations()) {
+            $this->closeAutomationGuide();
+        }
+    }
+
+    public function startAutomationGuide(): void
+    {
+        abort_unless(static::canGuideAutomations(), 403);
+
+        $this->automationGuideStep = 1;
+        $this->automationGuideType = null;
+        UsageGuideProgress::start(UsageGuide::Automations);
+    }
+
+    public function chooseAutomationGuideType(string $type): void
+    {
+        $automation = WhatsAppAutomationType::tryFrom($type);
+        abort_unless(static::canGuideAutomations() && $this->automationGuideStep === 1
+            && ($automation === WhatsAppAutomationType::Birthday || ($automation === WhatsAppAutomationType::WinBack && $this->canConfigureWinBack())), 403);
+
+        $this->automationGuideType = $automation;
+        $this->automationGuideStep = 2;
+    }
+
+    public function advanceAutomationGuide(): void
+    {
+        abort_unless(static::canGuideAutomations(), 403);
+
+        if (in_array($this->automationGuideStep, [2, 3], true)) {
+            $this->automationGuideStep++;
+        }
+    }
+
+    public function closeAutomationGuide(): void
+    {
+        $this->reset('automationGuideStep', 'automationGuideType');
+        $this->dispatch('automation-guide-closed');
     }
 
     public function save(): void
@@ -128,9 +194,15 @@ class WhatsAppAutomationsPage extends Page
             $service->update($company, WhatsAppAutomationType::WinBack, $state);
         }
 
+        $guideComplete = $this->automationGuideStep === 4;
+        if ($guideComplete) {
+            UsageGuideProgress::complete(UsageGuide::Automations);
+            $this->closeAutomationGuide();
+        }
+
         Notification::make()
             ->success()
-            ->title('Automações salvas')
+            ->title($guideComplete ? 'Guia concluído. Automações salvas.' : 'Automações salvas')
             ->send();
     }
 
@@ -149,15 +221,18 @@ class WhatsAppAutomationsPage extends Page
                     ->schema([
                         Toggle::make('birthday_enabled')
                             ->label('Ativar mensagem automática de aniversário')
+                            ->extraFieldWrapperAttributes(['id' => 'automation-guide-birthday-settings', 'data-automation-guide-target' => 'birthday-settings'])
                             ->live(),
                         TimePicker::make('birthday_send_hour')
                             ->label('Enviar a partir das')
                             ->seconds(false)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'birthday-settings'])
                             ->required(),
                         TextInput::make('birthday_coupon_text')
                             ->label('Cupom ou desconto (opcional)')
                             ->helperText('Se a mensagem tiver {cupom}, o texto entra no lugar. Senão, entra no final.')
                             ->maxLength(500)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'birthday-message'])
                             ->columnSpanFull(),
                         Textarea::make('birthday_message_template')
                             ->label('Mensagem')
@@ -165,6 +240,7 @@ class WhatsAppAutomationsPage extends Page
                             ->rows(6)
                             ->maxLength(4000)
                             ->required()
+                            ->extraFieldWrapperAttributes(['id' => 'automation-guide-birthday-message', 'data-automation-guide-target' => 'birthday-message'])
                             ->columnSpanFull(),
                     ])
                     ->columns(2),
@@ -173,26 +249,31 @@ class WhatsAppAutomationsPage extends Page
                     ->schema([
                         Toggle::make('is_enabled')
                             ->label('Ativar reconquista automática')
+                            ->extraFieldWrapperAttributes(['id' => 'automation-guide-win-back-settings', 'data-automation-guide-target' => 'win-back-settings'])
                             ->live(),
                         TextInput::make('delay_value')
                             ->label('Dias sem visita')
                             ->numeric()
                             ->minValue(7)
                             ->maxValue(365)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'win-back-settings'])
                             ->required(fn (Get $get): bool => (bool) $get('is_enabled')),
                         TextInput::make('cooldown_days')
                             ->label('Mínimo de dias entre mensagens')
                             ->numeric()
                             ->minValue(1)
                             ->maxValue(365)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'win-back-settings'])
                             ->required(),
                         TimePicker::make('quiet_hours_start')
                             ->label('Não enviar antes das')
                             ->seconds(false)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'win-back-settings'])
                             ->required(),
                         TimePicker::make('quiet_hours_end')
                             ->label('Não enviar depois das')
                             ->seconds(false)
+                            ->extraFieldWrapperAttributes(['data-automation-guide-target' => 'win-back-settings'])
                             ->required(),
                         Textarea::make('message_template')
                             ->label('Mensagem')
@@ -200,6 +281,7 @@ class WhatsAppAutomationsPage extends Page
                             ->rows(8)
                             ->maxLength(4000)
                             ->required()
+                            ->extraFieldWrapperAttributes(['id' => 'automation-guide-win-back-message', 'data-automation-guide-target' => 'win-back-message'])
                             ->columnSpanFull(),
                     ])
                     ->columns(2)
@@ -215,6 +297,7 @@ class WhatsAppAutomationsPage extends Page
         return [
             Action::make('save')
                 ->label('Salvar')
+                ->extraAttributes(['data-automation-guide-target' => 'review'])
                 ->submit('save'),
         ];
     }
@@ -227,7 +310,7 @@ class WhatsAppAutomationsPage extends Page
                     ->id('whatsapp-automations-form')
                     ->livewireSubmitHandler('save')
                     ->footer([
-                        Actions::make($this->getFormActions()),
+                        Actions::make($this->getFormActions())->id('automation-guide-review'),
                     ]),
             ]);
     }

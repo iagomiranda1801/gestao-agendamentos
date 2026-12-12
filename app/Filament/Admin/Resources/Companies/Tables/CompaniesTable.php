@@ -15,12 +15,17 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class CompaniesTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => $query->withCount([
+                'guideProgress as guides_started',
+                'guideProgress as guides_completed' => fn (Builder $progress) => $progress->whereNotNull('completed_at'),
+            ]))
             ->columns([
                 TextColumn::make('name')
                     ->label('Nome')
@@ -46,6 +51,12 @@ class CompaniesTable
                             ->map(fn (string $value) => CompanyModule::tryFrom($value)?->label() ?? $value)
                             ->all();
                     }),
+                TextColumn::make('guides_started')
+                    ->label('Guias concluídos / iniciados')
+                    ->tooltip('Cada guia conta uma vez por usuário, mesmo quando repetido.')
+                    ->formatStateUsing(fn ($record): string => "{$record->guides_completed} / {$record->guides_started}")
+                    ->sortable()
+                    ->toggleable(),
                 TextColumn::make('subscription_status')
                     ->label('Assinatura')
                     ->badge()

@@ -22,7 +22,7 @@ class AppointmentCreateValidationTest extends TestCase
     {
         $company = $this->createSchedulingCompany([
             'business_profile' => CompanyProfile::Salon,
-            'enabled_modules' => [CompanyModule::Scheduling->value, CompanyModule::AiAssistant->value],
+            'enabled_modules' => [CompanyModule::Scheduling->value, CompanyModule::UsageGuides->value],
         ]);
         $setup = $this->createBookableSetup($company);
         $this->authenticateForAppTenant($setup['admin'], $company);
@@ -73,7 +73,7 @@ class AppointmentCreateValidationTest extends TestCase
     public function test_appointment_guide_can_be_closed_without_changing_the_form_and_requires_the_module(): void
     {
         $company = $this->createSchedulingCompany([
-            'enabled_modules' => [CompanyModule::Scheduling->value, CompanyModule::AiAssistant->value],
+            'enabled_modules' => [CompanyModule::Scheduling->value, CompanyModule::UsageGuides->value],
         ]);
         $setup = $this->createBookableSetup($company);
         $this->authenticateForAppTenant($setup['admin'], $company);

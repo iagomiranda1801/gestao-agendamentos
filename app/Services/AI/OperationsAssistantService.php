@@ -5,6 +5,7 @@ namespace App\Services\AI;
 use App\Enums\ProductType;
 use App\Models\Client;
 use App\Models\Company;
+use App\Models\ExpenseCategory;
 use App\Models\MeasurementUnit;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -47,13 +48,14 @@ class OperationsAssistantService
             'client' => $this->client($company, $data, $canViewClientContacts, $hints),
             'product' => $this->product($data, $canViewProductCosts, $hints),
             'purchase' => $this->purchase($company, $data, $hints),
+            'expense' => $this->expense($company, $data, $hints),
         };
 
         if ($state === []) {
             throw ValidationException::withMessages([
                 'requestText' => $action === 'client'
                     ? 'Informe o nome e o telefone ou WhatsApp do cliente para preparar o cadastro.'
-                    : 'Inclua algum dado da operação, como o nome do produto ou do fornecedor.',
+                    : 'Informe os dados da operação, como descrição, valor, produto ou fornecedor.',
             ]);
         }
 
@@ -78,6 +80,8 @@ class OperationsAssistantService
             description, sale_price, reference_unit_cost, minimum_stock.
             purchase (lançar uma compra): supplier (nome ou nome fantasia), occurred_on (AAAA-MM-DD), document_number, external_reference,
             items (lista de objetos com product, unit, quantity, unit_cost).
+            expense (registrar uma despesa): description, total_amount, category (nome), supplier (nome),
+            issue_date, competence_date e due_date (AAAA-MM-DD). Não execute nem sugira baixa ou pagamento.
             A ação purchase registra uma compra já realizada. Pedido ao fornecedor e pagamento são ações distintas.
             Em cada item de purchase, preencha product com o nome, SKU ou código de barras informado.
             Mantenha a unidade e a quantidade informadas. Não converta unidades nem invente dados ausentes.
@@ -153,6 +157,40 @@ class OperationsAssistantService
                 $state[$field] = $value;
             }
         }
+
+        return $state;
+    }
+
+    private function expense(Company $company, array $data, array &$hints): array
+    {
+        $state = $this->textFields($data, ['description']);
+        $amount = $this->decimal($data['total_amount'] ?? null, 2);
+        if ($amount !== null && bccomp($amount, '0', 2) > 0) {
+            $state['total_amount'] = $amount;
+        }
+        foreach (['issue_date', 'competence_date', 'due_date'] as $field) {
+            if ($date = $this->date($data[$field] ?? null)) {
+                $state[$field] = $date;
+            }
+        }
+
+        foreach (['category', 'supplier'] as $field) {
+            $name = $this->text($data[$field] ?? null);
+            if ($name === null) {
+                continue;
+            }
+            $category = $field === 'category';
+            $query = $category ? ExpenseCategory::query() : Supplier::query();
+            $matches = $this->matching($query->whereBelongsTo($company)->where('is_active', true),
+                $category ? ['name'] : ['name', 'trade_name'], $name)->limit(2)->pluck('id');
+            if ($matches->count() === 1) {
+                $state[$category ? 'expense_category_id' : 'supplier_id'] = $matches->first();
+            } else {
+                $hints[] = ($category ? 'Escolha a categoria' : 'Escolha o fornecedor')." para «{$name}».";
+            }
+        }
+
+        $hints[] = 'Confira o vencimento. O pagamento imediato começa desativado e deve ser confirmado por você.';
 
         return $state;
     }

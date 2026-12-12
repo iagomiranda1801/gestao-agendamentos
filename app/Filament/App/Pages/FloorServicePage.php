@@ -9,6 +9,7 @@ use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Resources\DiningTables\DiningTableResource;
 use App\Filament\Concerns\NotifiesValidationErrors;
+use App\Models\Client;
 use App\Models\Company;
 use App\Models\DiningTable;
 use App\Models\Order;
@@ -18,11 +19,13 @@ use App\Services\Orders\FloorOrderService;
 use App\Services\Orders\OrderCatalogService;
 use App\Support\CurrentCompanyAccess;
 use App\Support\Money;
+use App\Support\PhoneNormalizer;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -55,6 +58,18 @@ class FloorServicePage extends Page
     public ?int $selectedTableId = null;
 
     public string $guestName = '';
+
+    public string $clientMode = 'guest';
+
+    public string $clientSearch = '';
+
+    public string $guestPhone = '';
+
+    #[Locked]
+    public ?int $selectedClientId = null;
+
+    #[Locked]
+    public string $selectedClientName = '';
 
     public string $productId = '';
 
@@ -119,7 +134,7 @@ class FloorServicePage extends Page
     {
         $table = $this->findTable($tableId);
         $this->selectedTableId = (int) $table->getKey();
-        $this->guestName = '';
+        $this->resetOpeningForm();
         $this->cancelReason = '';
         $this->search = '';
         $this->categoryFilter = '';
@@ -129,7 +144,7 @@ class FloorServicePage extends Page
     public function closeDrawer(): void
     {
         $this->selectedTableId = null;
-        $this->guestName = '';
+        $this->resetOpeningForm();
         $this->cancelReason = '';
         $this->search = '';
         $this->categoryFilter = '';
@@ -294,6 +309,65 @@ class FloorServicePage extends Page
         return DiningTableResource::canCreate();
     }
 
+    public function updatedClientMode(): void
+    {
+        $this->reset('clientSearch', 'guestPhone', 'selectedClientId', 'selectedClientName');
+        $this->resetValidation();
+    }
+
+    /** @return Collection<int, Client> */
+    public function matchingClients(): Collection
+    {
+        $search = trim(str_replace(['%', '_', '\\'], '', mb_substr($this->clientSearch, 0, 100)));
+        if (mb_strlen($search) < 2 || ! CurrentCompanyAccess::allows(CompanyPermission::ViewClients)) {
+            return collect();
+        }
+
+        $canViewContacts = CurrentCompanyAccess::allows(CompanyPermission::ViewClientContacts);
+        $digits = PhoneNormalizer::normalize($search);
+        $phones = $canViewContacts && strlen($digits ?? '') >= 10
+            ? PhoneNormalizer::candidates($digits)
+            : [];
+
+        return Client::query()
+            ->whereBelongsTo($this->tenantCompany())
+            ->where('is_active', true)
+            ->where(function (Builder $query) use ($search, $phones): void {
+                $query->whereLike('name', '%'.$search.'%');
+                if ($phones !== []) {
+                    $query->orWhereIn('phone_normalized', $phones);
+                }
+            })
+            ->orderBy('name')
+            ->orderBy('id')
+            ->limit(8)
+            ->get($canViewContacts ? ['id', 'name', 'phone_normalized'] : ['id', 'name']);
+    }
+
+    public function selectOpeningClient(int $clientId): void
+    {
+        $this->hasNotifiedValidationError = false;
+        $user = auth()->user();
+        abort_unless($user?->can('operateFloor', Order::class), 403);
+
+        try {
+            $client = app(FloorOrderService::class)->findFloorClient($this->tenantCompany(), $user, $clientId);
+        } catch (ValidationException $exception) {
+            $this->notifyValidationException($exception);
+
+            return;
+        }
+
+        $this->selectedClientId = (int) $client->getKey();
+        $this->selectedClientName = $client->name;
+        $this->resetValidation('selectedClientId');
+    }
+
+    public function clearOpeningClient(): void
+    {
+        $this->reset('clientSearch', 'selectedClientId', 'selectedClientName');
+    }
+
     public function openTab(): void
     {
         $this->hasNotifiedValidationError = false;
@@ -306,20 +380,29 @@ class FloorServicePage extends Page
 
         abort_unless($user->can('operateFloor', Order::class), 403);
 
+        $this->resetValidation();
+
         try {
+            if ($this->clientMode === 'existing' && $this->selectedClientId === null) {
+                throw ValidationException::withMessages(['selectedClientId' => 'Selecione um cliente para vincular à comanda.']);
+            }
+
             app(FloorOrderService::class)->open(
                 $this->tenantCompany(),
                 $table,
                 $user,
                 $this->guestName,
+                clientId: $this->clientMode === 'existing' ? $this->selectedClientId : null,
+                guestPhone: $this->clientMode === 'new' ? $this->guestPhone : null,
             );
         } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->validator->errors());
             $this->notifyValidationException($exception);
 
             return;
         }
 
-        $this->guestName = '';
+        $this->resetOpeningForm();
 
         Notification::make()
             ->success()
@@ -662,6 +745,12 @@ class FloorServicePage extends Page
             ->where('company_id', $this->tenantCompany()->getKey())
             ->whereKey($tableId)
             ->firstOrFail();
+    }
+
+    protected function resetOpeningForm(): void
+    {
+        $this->reset('guestName', 'clientMode');
+        $this->updatedClientMode();
     }
 
     protected function resetItemForm(): void

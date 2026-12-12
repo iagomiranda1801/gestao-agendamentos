@@ -7,26 +7,25 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
-use RuntimeException;
 
 /**
- * Transcreve áudio com um modelo Gemini pelo OpenRouter (chat completions + input_audio).
+ * Transcreve áudio com um modelo de áudio pelo OpenRouter (chat completions + input_audio).
  * Não guarda nem registra o conteúdo do áudio nem a transcrição.
  */
 class OpenRouterAudioTranscriber
 {
-    private const PROMPT = 'Você transcreve notas de voz do WhatsApp em português do Brasil. '
+    private const PROMPT = 'Você transcreve notas de voz e comandos em português do Brasil. '
         .'Responda somente com a transcrição fiel do que foi falado, sem comentários, aspas ou explicações. '
         .'Escreva números, horários e valores em dinheiro com algarismos (ex.: R$ 450, 14h, 3 sessões). '
         .'Se não houver fala compreensível, responda exatamente: [inaudível]';
 
     /**
      * @param  array<string, mixed>  $context  campos extras para o log (sem conteúdo do áudio)
-     * @return array{text: string, input_tokens: ?int, output_tokens: ?int, model: string}
+     * @return array{text: string, input_tokens: ?int, output_tokens: ?int, model: string, cost_usd: ?string}
      */
-    public function transcribe(string $binary, string $format, string $apiKey, array $context = []): array
+    public function transcribe(string $binary, string $format, string $apiKey, array $context = [], ?string $model = null): array
     {
-        $model = (string) config('services.openrouter.audio_model', 'google/gemini-2.5-flash');
+        $model ??= (string) config('services.openrouter.audio_model', 'google/gemini-2.5-flash');
         $started = microtime(true);
 
         try {
@@ -42,12 +41,13 @@ class OpenRouterAudioTranscriber
 
             $text = $this->extractText($response->json('choices.0.message.content'));
             if ($text === '' || mb_strtolower($text) === '[inaudível]' || mb_strtolower($text) === '[inaudivel]') {
-                throw new RuntimeException('Áudio sem fala compreensível.');
+                $text = '';
             }
 
+            $cost = $response->json('usage.cost');
             $inputTokens = $response->json('usage.prompt_tokens');
             $outputTokens = $response->json('usage.completion_tokens');
-            Log::info('WhatsApp audio transcription completed.', $context + [
+            Log::info('OpenRouter audio transcription completed.', $context + [
                 'provider' => 'openrouter', 'model' => $model,
                 'duration_ms' => (int) ((microtime(true) - $started) * 1000),
                 'input_tokens' => $inputTokens, 'output_tokens' => $outputTokens,
@@ -55,12 +55,13 @@ class OpenRouterAudioTranscriber
 
             return [
                 'text' => mb_substr($text, 0, 4000),
+                'cost_usd' => is_numeric($cost) && $cost >= 0 ? number_format((float) $cost, 12, '.', '') : null,
                 'input_tokens' => is_numeric($inputTokens) ? (int) $inputTokens : null,
                 'output_tokens' => is_numeric($outputTokens) ? (int) $outputTokens : null,
                 'model' => $model,
             ];
         } catch (\Throwable $exception) {
-            Log::warning('WhatsApp audio transcription failed.', $context + [
+            Log::warning('OpenRouter audio transcription failed.', $context + [
                 'provider' => 'openrouter', 'model' => $model,
                 'duration_ms' => (int) ((microtime(true) - $started) * 1000),
                 'error_type' => $exception::class,
@@ -78,6 +79,7 @@ class OpenRouterAudioTranscriber
             ->timeout((int) config('services.ai.timeout', 30) + 30)
             ->post(rtrim((string) config('services.openrouter.base_url'), '/').'/chat/completions', [
                 'model' => $model,
+                'usage' => ['include' => true],
                 'temperature' => 0,
                 'max_tokens' => 2000,
                 'messages' => [

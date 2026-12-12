@@ -208,6 +208,7 @@ class ViewPatientRecord extends ViewRecord
             'clinical_entry.created' => 'Evolução criada',
             'clinical_entry.updated' => 'Evolução atualizada',
             'clinical_entry.finalized' => 'Evolução finalizada',
+            'clinical_entry.deleted' => 'Rascunho de evolução excluído',
             'anamnesis.created' => 'Anamnese criada',
             'anamnesis.updated' => 'Anamnese atualizada',
             'anamnesis.completed' => 'Anamnese concluída',

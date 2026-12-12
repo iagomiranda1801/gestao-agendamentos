@@ -32,6 +32,8 @@ class WhatsAppAudioTest extends TestCase
     {
         Cache::flush();
         $company = $this->createSchedulingCompany(['business_profile' => CompanyProfile::TattooStudio, 'name' => 'GODS TATOO']);
+        $company->update(['enabled_modules' => ['scheduling', 'whatsapp', 'audio_transcription'],
+            'audio_key_source' => $aiProvider === 'openrouter' ? 'company' : 'platform']);
         $company->schedulingSetting()->updateOrCreate([], ['ai_provider' => $aiProvider,
             'ai_model' => $aiProvider === 'gemini' ? 'gemini-2.5-flash' : 'google/gemini-2.5-flash',
             'ai_api_key' => 'company-key', 'tattoo_ai_enabled' => true, 'tattoo_artist_notify_phone' => $this->artist]);

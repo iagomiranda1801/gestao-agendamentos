@@ -113,12 +113,12 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
         }
 
         if ($company->isTechnicalAssistance()) {
-            if ($instance) {
+            if ($instance && app(AssistanceBotService::class)->enabled($company)) {
                 if ($this->applyAudio($company, $client)) {
                     return;
                 }
                 $this->runAiConversation($company, fn () => app(AssistanceBotService::class)->receive(
-                    $company, $instance, $this->phone, $this->text, $this->messageId,
+                    $company, $instance, $this->phone, $this->text, $this->messageId, $this->audio?->seconds,
                 ));
             }
 
@@ -291,6 +291,10 @@ class HandleWhatsAppInboundMessageJob implements ShouldQueue
 
                 return true;
             }
+        }
+
+        if ($this->audio->status === AudioTranscription::DUPLICATE) {
+            return true;
         }
 
         if ($this->audio->isOk()) {

@@ -33,7 +33,7 @@ class DentalClinicalEntryPolicy
 
     public function delete(User $user, DentalClinicalEntry $record): bool
     {
-        return false;
+        return ! $record->trashed() && $this->update($user, $record);
     }
 
     public function finalize(User $user, DentalClinicalEntry $record): bool

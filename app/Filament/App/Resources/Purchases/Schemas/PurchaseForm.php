@@ -26,11 +26,13 @@ class PurchaseForm
     {
         $date = DateTimePicker::make('occurred_at')
             ->label('Data da compra')
+            ->extraFieldWrapperAttributes(['id' => 'purchase-date'])
             ->required()
             ->default(now())
             ->native(false);
         $supplier = Select::make('supplier_id')
             ->label('Fornecedor')
+            ->extraFieldWrapperAttributes(['id' => 'purchase-supplier'])
             ->options(fn (): array => self::getSupplierOptions())
             ->searchable()
             ->native(false);
@@ -42,13 +44,13 @@ class PurchaseForm
 
         return $schema->columns(1)->components([
             Section::make('Dados da compra')->schema([$supplier, $date])->columns(2),
-            Section::make('Produtos')->schema([
+            Section::make('Produtos')->id('purchase-items')->schema([
                 self::items(),
                 Text::make(fn (Get $get, ?StockDocument $record): string => $record && ! $record->isDraft()
                     ? 'Total da compra · '.StockDocumentItemPreview::money((string) $record->total_amount)
                     : self::estimatedTotal($get('items') ?? []))
                     ->weight(FontWeight::SemiBold)
-                    ->extraAttributes(['role' => 'status']),
+                    ->extraAttributes(['role' => 'status', 'id' => 'purchase-total']),
             ]),
             Section::make('Detalhes opcionais')
                 ->schema($details)->columns(2)->collapsible()

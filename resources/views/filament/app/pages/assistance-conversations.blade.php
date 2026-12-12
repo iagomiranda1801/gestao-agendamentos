@@ -22,7 +22,7 @@
                         <p class="text-sm text-gray-500">Para responder manualmente, use a conversa da loja no WhatsApp conectado.</p>
                         <div class="space-y-3">
                             @foreach ($conversation->messages()->latest('id')->limit(60)->get()->reverse() as $message)
-                                <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-white/5"><strong>Cliente</strong><p class="mt-1 whitespace-pre-wrap break-words">{{ $message->incoming }}</p></div>
+                                <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-white/5"><strong>Cliente</strong> @if ($message->audio_seconds)<span> · Áudio transcrito · {{ $message->audio_seconds }} s</span>@endif<p class="mt-1 whitespace-pre-wrap break-words">{{ $message->incoming }}</p></div>
                                 @if ($message->reply)<div class="rounded-lg bg-primary-50 p-3 text-sm dark:bg-primary-950"><strong>Bot · {{ ['queued' => 'Na fila', 'sending' => 'Enviando', 'sent' => 'Aceito pelo provedor', 'uncertain' => 'Envio não confirmado', 'cancelled' => 'Envio cancelado'][$message->status] ?? $message->status }}</strong><p class="mt-1 whitespace-pre-wrap break-words">{{ $message->reply }}</p></div>@endif
                             @endforeach
                         </div>

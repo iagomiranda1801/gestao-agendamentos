@@ -2,16 +2,16 @@
 
 namespace App\Filament\App\Resources\Appointments\Pages;
 
-use App\Enums\CompanyModule;
 use App\Filament\App\Resources\Appointments\AppointmentResource;
 use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Filament\App\Support\AppointmentSchedulingForm;
+use App\Filament\App\Support\UsageGuide;
 use App\Models\Client;
 use App\Models\Company;
 use App\Models\Professional;
 use App\Models\TattooAiConversation;
 use App\Models\TattooRequest;
-use App\Services\Company\CompanyModuleService;
+use App\Models\UsageGuideProgress;
 use App\Services\Scheduling\AppointmentService;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
@@ -21,8 +21,6 @@ use Livewire\Attributes\Locked;
 
 class CreateAppointment extends CreateRecord
 {
-    private const APPOINTMENT_GUIDE = 'novo-agendamento';
-
     protected static string $resource = AppointmentResource::class;
 
     protected string $view = 'filament.app.resources.appointments.create-appointment';
@@ -34,24 +32,21 @@ class CreateAppointment extends CreateRecord
 
     public static function canGuideAppointment(): bool
     {
-        $company = Filament::getTenant();
-
-        return $company instanceof Company
-            && app(CompanyModuleService::class)->hasModule($company, CompanyModule::AiAssistant)
-            && AppointmentResource::canViewAny()
-            && AppointmentResource::canCreate();
+        return UsageGuide::Appointment->allowed();
     }
 
     public static function appointmentGuideUrl(): string
     {
-        return AppointmentResource::getUrl('create', ['guia' => self::APPOINTMENT_GUIDE]);
+        return UsageGuide::Appointment->url();
     }
 
     public function mount(): void
     {
         parent::mount();
 
-        $this->appointmentGuideActive = request()->query('guia') === self::APPOINTMENT_GUIDE && static::canGuideAppointment();
+        if (request()->query('guia') === UsageGuide::Appointment->value && static::canGuideAppointment()) {
+            $this->startAppointmentGuide();
+        }
 
         if ($date = request()->query('date')) {
             $this->form->fill(array_merge($this->data ?? [], [
@@ -92,6 +87,7 @@ class CreateAppointment extends CreateRecord
         abort_unless(static::canGuideAppointment(), 403);
 
         $this->appointmentGuideActive = true;
+        UsageGuideProgress::start(UsageGuide::Appointment);
     }
 
     public function closeAppointmentGuide(): void
@@ -127,6 +123,10 @@ class CreateAppointment extends CreateRecord
 
     protected function afterCreate(): void
     {
+        if ($this->appointmentGuideActive) {
+            UsageGuideProgress::complete(UsageGuide::Appointment);
+        }
+
         if ($requestId = $this->tattooRequestId) {
             TattooRequest::query()
                 ->where('company_id', Filament::getTenant()?->getKey())
