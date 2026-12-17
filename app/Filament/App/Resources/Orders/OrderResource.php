@@ -60,7 +60,11 @@ class OrderResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with('diningTable');
+        return parent::getEloquentQuery()->with([
+            'diningTable',
+            'sale' => fn ($query) => $query->withExists(['payments', 'stockDocument', 'fiscalDocuments']),
+            'sale.receivable' => fn ($query) => $query->withExists(['payments', 'asaasCharges']),
+        ]);
     }
 
     public static function form(Schema $schema): Schema

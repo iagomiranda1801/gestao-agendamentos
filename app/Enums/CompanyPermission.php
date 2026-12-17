@@ -73,6 +73,7 @@ enum CompanyPermission: string
     case ApplySaleDiscount = 'vendas.pdv.desconto';
     case CancelSales = 'vendas.vendas.cancelar';
     case CancelOrders = 'pedidos.pedidos.cancelar';
+    case DeleteOrders = 'pedidos.pedidos.excluir';
     case OperateFloor = 'pedidos.comandas.operar';
     case CloseFloorTabs = 'pedidos.comandas.fechar';
     case ManageOnlineMenu = 'pedidos.cardapio.gerenciar';
@@ -183,7 +184,7 @@ enum CompanyPermission: string
         $agenda = [self::ViewTattooRequests, self::ManageTattooRequests, self::ViewTattooAiConversations, self::ManageTattooAiConversations];
         $stock = [self::ViewProducts, self::ManageProducts, self::ViewProductCosts, self::ManageSuppliers, self::CreatePurchases, self::CancelPurchases, self::ImportNfe, self::CreateStockAdjustments, self::ViewStockMovements, self::ViewInventory];
         $sales = [self::ViewSales, self::SellAtPos, self::ApplySaleDiscount, self::CancelSales];
-        $orders = [self::CancelOrders, self::OperateFloor, self::CloseFloorTabs, self::ManageOnlineMenu, self::ManageMenuCategories, self::ManageDiningTables, self::ManageOrderSettings];
+        $orders = [self::CancelOrders, self::DeleteOrders, self::OperateFloor, self::CloseFloorTabs, self::ManageOnlineMenu, self::ManageMenuCategories, self::ManageDiningTables, self::ManageOrderSettings];
         $finance = [self::ViewReceivables, self::ManageReceivables, self::ManageFinancialAccounts, self::ManageTransfers, self::ViewDre, self::ViewCashFlow];
         $whatsapp = [self::ManageWhatsAppInstances, self::ViewWhatsAppConversations, self::TakeOverWhatsAppConversations, self::ManageWhatsAppFlows];
         $marketing = [self::ManageCampaigns, self::SendCampaigns, self::ManageWhatsAppContacts, self::ImportWhatsAppContacts, self::ManageAutomations, self::ViewLapsedClients];
@@ -202,6 +203,7 @@ enum CompanyPermission: string
     public function catalogVersion(): int
     {
         return str_starts_with($this->value, 'cadastros.')
+            || str_starts_with($this->value, 'pedidos.')
             || str_starts_with($this->value, 'estoque.')
             || str_starts_with($this->value, 'vendas.')
             || str_starts_with($this->value, 'whatsapp.')
@@ -209,7 +211,7 @@ enum CompanyPermission: string
             || str_starts_with($this->value, 'assistencia.')
             || str_starts_with($this->value, 'configuracoes.')
             || str_starts_with($this->value, 'clinico.')
-            || in_array($this->value, ['agenda.solicitacoes.visualizar', 'agenda.solicitacoes.gerenciar', 'agenda.ia_tatuagem.visualizar', 'agenda.ia_tatuagem.assumir', 'pedidos.pedidos.cancelar', 'pedidos.comandas.operar', 'pedidos.comandas.fechar', 'pedidos.cardapio.gerenciar', 'pedidos.categorias.gerenciar', 'pedidos.mesas.gerenciar', 'pedidos.configuracoes.editar', 'financeiro.contas_receber.visualizar', 'financeiro.contas_receber.gerenciar', 'financeiro.contas.gerenciar', 'financeiro.transferencias.gerenciar', 'financeiro.dre.visualizar', 'financeiro.fluxo_caixa.visualizar'], true)
+            || in_array($this->value, ['agenda.solicitacoes.visualizar', 'agenda.solicitacoes.gerenciar', 'agenda.ia_tatuagem.visualizar', 'agenda.ia_tatuagem.assumir', 'financeiro.contas_receber.visualizar', 'financeiro.contas_receber.gerenciar', 'financeiro.contas.gerenciar', 'financeiro.transferencias.gerenciar', 'financeiro.dre.visualizar', 'financeiro.fluxo_caixa.visualizar'], true)
             ? 3
             : 1;
     }
@@ -498,6 +500,7 @@ enum CompanyPermission: string
             self::ApplySaleDiscount->value => 'Vendas · Aplicar desconto',
             self::CancelSales->value => 'Vendas · Cancelar venda',
             self::CancelOrders->value => 'Pedidos · Cancelar pedido',
+            self::DeleteOrders->value => 'Pedidos · Excluir e restaurar pedidos',
             self::OperateFloor->value => 'Pedidos · Operar comandas',
             self::CloseFloorTabs->value => 'Pedidos · Fechar e cobrar comanda',
             self::ManageOnlineMenu->value => 'Pedidos · Gerenciar cardápio',

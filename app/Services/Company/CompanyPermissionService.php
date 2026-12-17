@@ -179,7 +179,7 @@ class CompanyPermissionService
             CompanyPermission::ManageTattooRequests, CompanyPermission::ManageTattooAiConversations => $managesAgenda || $this->professionalId($user, $company) !== null,
             CompanyPermission::ViewProducts, CompanyPermission::ManageProducts, CompanyPermission::ViewProductCosts, CompanyPermission::ManageSuppliers, CompanyPermission::CreatePurchases, CompanyPermission::CancelPurchases, CompanyPermission::ImportNfe, CompanyPermission::CreateStockAdjustments, CompanyPermission::ViewStockMovements, CompanyPermission::ViewInventory => $adminOrManager,
             CompanyPermission::ViewSales, CompanyPermission::SellAtPos, CompanyPermission::ApplySaleDiscount, CompanyPermission::CancelSales => $adminOrManager,
-            CompanyPermission::CancelOrders, CompanyPermission::ManageOnlineMenu, CompanyPermission::ManageMenuCategories, CompanyPermission::ManageDiningTables, CompanyPermission::ManageOrderSettings => $adminOrManager,
+            CompanyPermission::CancelOrders, CompanyPermission::DeleteOrders, CompanyPermission::ManageOnlineMenu, CompanyPermission::ManageMenuCategories, CompanyPermission::ManageDiningTables, CompanyPermission::ManageOrderSettings => $adminOrManager,
             CompanyPermission::OperateFloor, CompanyPermission::CloseFloorTabs => $kitchen,
             CompanyPermission::ViewReceivables, CompanyPermission::ViewDre, CompanyPermission::ViewCashFlow => $viewsFinance || $role === CompanyRole::Accountant,
             CompanyPermission::ManageReceivables => $viewsFinance,

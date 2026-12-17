@@ -418,7 +418,7 @@ class FloorOrderService
         }
     }
 
-    protected function assertTableCanOpen(Company $company, DiningTable $table): void
+    public function assertTableCanOpen(Company $company, DiningTable $table): void
     {
         $this->assertTableBelongsToCompany($company, $table);
 
@@ -587,7 +587,7 @@ class FloorOrderService
 
     protected function nextNumber(Company $company): int
     {
-        $max = Order::query()
+        $max = Order::withTrashed()
             ->where('company_id', $company->getKey())
             ->lockForUpdate()
             ->max('number');

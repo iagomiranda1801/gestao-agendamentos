@@ -6,8 +6,10 @@ use App\DataTransferObjects\Financial\PaymentData;
 use App\Enums\CompanyModule;
 use App\Enums\PaymentMethod;
 use App\Enums\ProductType;
+use App\Enums\ReceivableStatus;
 use App\Enums\SaleItemType;
 use App\Enums\SaleOrigin;
+use App\Enums\SaleStatus;
 use App\Models\Company;
 use App\Models\FinancialAccount;
 use App\Models\Order;
@@ -28,6 +30,32 @@ class OrderSaleService
     public static function referenceKey(Order $order): string
     {
         return 'order:'.$order->getKey();
+    }
+
+    public static function canCancelForDeletion(Order $order): bool
+    {
+        $sale = $order->sale;
+        $receivable = $sale?->receivable;
+
+        return $sale !== null && $receivable !== null
+            && $sale->company_id === $order->company_id
+            && $receivable->company_id === $order->company_id
+            && $sale->reference_key === self::referenceKey($order)
+            && $sale->origin === ($order->isFloorOrder() ? SaleOrigin::FloorOrder : SaleOrigin::OnlineOrder)
+            && $sale->status === SaleStatus::Completed
+            && $receivable->status === ReceivableStatus::Open
+            && $sale->cash_session_id === null && $receivable->attendance_id === null
+            && empty($order->floor_payments)
+            && $sale->paid_amount === '0.00' && $receivable->paid_amount === '0.00'
+            && $sale->final_amount === Money::fromCents($order->total_cents)
+            && $sale->outstanding_amount === $sale->final_amount
+            && $receivable->original_amount === $sale->final_amount
+            && $receivable->outstanding_amount === $sale->final_amount
+            && ! ($sale->payments_exists ?? $sale->payments()->exists())
+            && ! ($receivable->payments_exists ?? $receivable->payments()->exists())
+            && ! ($sale->stock_document_exists ?? $sale->stockDocument()->exists())
+            && ! ($sale->fiscal_documents_exists ?? $sale->fiscalDocuments()->exists())
+            && ! ($receivable->asaas_charges_exists ?? $receivable->asaasCharges()->exists());
     }
 
     /**

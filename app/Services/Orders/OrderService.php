@@ -451,15 +451,23 @@ class OrderService
 
     protected function findByIdempotencyKey(Company $company, string $idempotencyKey): ?Order
     {
-        return Order::query()
+        $order = Order::withTrashed()
             ->where('company_id', $company->getKey())
             ->where('idempotency_key', $idempotencyKey)
             ->first();
+
+        if ($order?->trashed()) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Este pedido foi excluído. Atualize a página para iniciar outro pedido.',
+            ]);
+        }
+
+        return $order;
     }
 
     protected function nextNumber(Company $company): int
     {
-        $max = Order::query()
+        $max = Order::withTrashed()
             ->where('company_id', $company->getKey())
             ->lockForUpdate()
             ->max('number');

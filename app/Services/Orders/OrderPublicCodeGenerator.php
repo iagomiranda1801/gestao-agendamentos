@@ -22,7 +22,7 @@ class OrderPublicCodeGenerator
                 continue;
             }
 
-            $exists = Order::query()
+            $exists = Order::withTrashed()
                 ->where('company_id', $company->getKey())
                 ->where('public_code', $code)
                 ->exists();

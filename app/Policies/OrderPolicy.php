@@ -3,10 +3,13 @@
 namespace App\Policies;
 
 use App\Enums\CompanyPermission;
+use App\Enums\OrderStatus;
+use App\Enums\SaleStatus;
 use App\Models\Order;
 use App\Models\User;
 use App\Policies\Concerns\AuthorizesCompanyRecords;
 use App\Policies\Concerns\AuthorizesOrdersAccess;
+use App\Services\Orders\OrderSaleService;
 
 class OrderPolicy
 {
@@ -25,7 +28,8 @@ class OrderPolicy
 
     public function view(User $user, Order $order): bool
     {
-        return $this->recordBelongsToAccessibleTenant($user, $order->company)
+        return ! $order->trashed()
+            && $this->recordBelongsToAccessibleTenant($user, $order->company)
             && $this->userCanViewOrders($user, $order->company);
     }
 
@@ -42,7 +46,36 @@ class OrderPolicy
 
     public function delete(User $user, Order $order): bool
     {
-        return false;
+        return ! $order->trashed()
+            && in_array($order->status, [OrderStatus::Received, OrderStatus::Cancelled, OrderStatus::Completed], true)
+            && $this->recordBelongsToAccessibleTenant($user, $order->company)
+            && $this->viewDeleted($user)
+            && ($order->sale_id === null || $order->sale?->status === SaleStatus::Cancelled);
+    }
+
+    public function viewDeleted(User $user): bool
+    {
+        return $this->viewAny($user)
+            && $this->allowsOrderPermission($user, CompanyPermission::DeleteOrders);
+    }
+
+    public function cancelSaleAndDelete(User $user, Order $order): bool
+    {
+        return ! $order->trashed()
+            && $order->status === OrderStatus::Completed
+            && $order->sale_id !== null
+            && $this->recordBelongsToAccessibleTenant($user, $order->company)
+            && $this->viewDeleted($user)
+            && OrderSaleService::canCancelForDeletion($order)
+            && $user->can('cancel', $order->sale)
+            && $user->can('delete', $order->sale->receivable);
+    }
+
+    public function restore(User $user, Order $order): bool
+    {
+        return $order->trashed()
+            && $this->recordBelongsToAccessibleTenant($user, $order->company)
+            && $this->viewDeleted($user);
     }
 
     public function deleteAny(User $user): bool
@@ -82,7 +115,7 @@ class OrderPolicy
 
     public function printReceipt(User $user, Order $order): bool
     {
-        if (! $this->recordBelongsToAccessibleTenant($user, $order->company)) {
+        if ($order->trashed() || ! $this->recordBelongsToAccessibleTenant($user, $order->company)) {
             return false;
         }
 
