@@ -9,6 +9,7 @@ use App\Filament\App\Resources\Concerns\StockDocumentItemPreview;
 use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
 use App\Models\Company;
 use App\Models\FinancialAccount;
+use App\Models\Payable;
 use App\Models\StockDocument;
 use App\Models\Supplier;
 use App\Support\CompanyDateTime;
@@ -71,38 +72,69 @@ class PurchaseForm
 
     private static function payment(): Section
     {
-        $paid = fn (Get $get): bool => $get('mode') === 'paid';
-        $split = fn (Get $get): bool => $get('mode') === 'installments';
-        $accounts = fn () => FinancialAccount::query()
-            ->where('company_id', Filament::getTenant()->getKey())->where('is_active', true);
-
         return Section::make('Pagamento da compra')
             ->visible(fn ($livewire): bool => $livewire instanceof CreatePurchase && $livewire->canPostWithPayment())
             ->description('Ao lançar, os produtos entram no estoque e a despesa fica vinculada à compra. O rascunho guarda apenas os dados da compra.')
             ->statePath('payment')
             ->columns(3)
-            ->schema([
-                ToggleButtons::make('mode')->label('Como será o pagamento?')
-                    ->options(fn (): array => [
-                        ...(CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments) ? ['paid' => 'Já paguei'] : []),
-                        'deferred' => 'Vou pagar depois',
-                        'installments' => 'Parcelado',
-                    ])->inline()->live()->columnSpanFull(),
-                Select::make('method')->label('Forma de pagamento')->options(PaymentMethod::options())
-                    ->default(PaymentMethod::Pix->value)->native(false)->visible($paid),
-                Select::make('account_id')->label('Conta financeira')->native(false)->visible($paid)
-                    ->options(fn () => $accounts()->orderBy('name')->pluck('name', 'id'))
-                    ->default(fn () => CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments)
-                        ? $accounts()->where('is_default_expense_account', true)->value('id') : null),
-                DatePicker::make('paid_at')->label('Data do pagamento')->visible($paid)
-                    ->default(fn () => CompanyDateTime::nowLocal(Filament::getTenant())->toDateString()),
-                DatePicker::make('due_date')
-                    ->label(fn (Get $get): string => $split($get) ? 'Primeiro vencimento' : 'Vencimento')
-                    ->visible(fn (Get $get): bool => in_array($get('mode'), ['deferred', 'installments'], true))
-                    ->default(fn () => CompanyDateTime::nowLocal(Filament::getTenant())->addDays(30)->toDateString()),
-                TextInput::make('count')->label('Número de parcelas')->integer()->default(2)->visible($split),
-                TextInput::make('interval')->label('Intervalo em dias')->integer()->default(30)->visible($split),
-            ]);
+            ->schema(self::paymentFields());
+    }
+
+    public static function paymentFields(?StockDocument $purchase = null): array
+    {
+        $paid = fn (Get $get): bool => $get('mode') === 'paid';
+        $split = fn (Get $get): bool => $get('mode') === 'installments';
+        $accounts = fn () => FinancialAccount::query()
+            ->where('company_id', Filament::getTenant()->getKey())->where('is_active', true);
+
+        $canLink = $purchase && CurrentCompanyAccess::allows(CompanyPermission::ViewFinancial)
+            && CurrentCompanyAccess::allows(CompanyPermission::EditPayables);
+        $date = fn () => $purchase
+            ? CompanyDateTime::utcToLocal(Filament::getTenant(), $purchase->occurred_at)
+            : CompanyDateTime::nowLocal(Filament::getTenant());
+
+        $fields = [
+            ToggleButtons::make('mode')->label('Como será o pagamento?')->required($purchase !== null)
+                ->options(fn (): array => [
+                    ...(CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments) ? ['paid' => 'Já paguei'] : []),
+                    'deferred' => 'Vou pagar depois',
+                    'installments' => 'Parcelado',
+                    ...($canLink ? ['link' => 'Vincular a uma despesa existente'] : []),
+                ])->inline()->live()->columnSpanFull(),
+            Select::make('method')->label('Forma de pagamento')->options(PaymentMethod::options())
+                ->default(PaymentMethod::Pix->value)->native(false)->visible($paid)->required($purchase !== null),
+            Select::make('account_id')->label('Conta financeira')->native(false)->visible($paid)->required($purchase !== null)
+                ->options(fn () => $accounts()->orderBy('name')->pluck('name', 'id'))
+                ->default(fn () => CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments)
+                    ? $accounts()->where('is_default_expense_account', true)->value('id') : null),
+            DatePicker::make('paid_at')->label('Data do pagamento')->visible($paid)->required($purchase !== null)
+                ->helperText($purchase ? 'Será registrada uma saída na conta selecionada. Confira a data em que o pagamento foi feito.' : null)
+                ->default(fn () => $date()->toDateString()),
+            DatePicker::make('due_date')->required($purchase !== null)
+                ->label(fn (Get $get): string => $split($get) ? 'Primeiro vencimento' : 'Vencimento')
+                ->visible(fn (Get $get): bool => in_array($get('mode'), ['deferred', 'installments'], true))
+                ->default(fn () => $date()->addDays(30)->toDateString()),
+            TextInput::make('count')->label('Número de parcelas')->integer()->default(2)->visible($split)->required($purchase !== null),
+            TextInput::make('interval')->label('Intervalo em dias')->integer()->default(30)->visible($split)->required($purchase !== null),
+        ];
+
+        if ($canLink) {
+            $fields[] = Select::make('payable_id')->label('Despesa existente')
+                ->visible(fn (Get $get): bool => $get('mode') === 'link')
+                ->required()->searchable()->native(false)->columnSpanFull()
+                ->placeholder('Selecione uma despesa do mesmo valor')
+                ->noOptionsMessage('Nenhuma despesa manual com valor e fornecedor compatíveis.')
+                ->helperText('A despesa manual será reclassificada como compra de estoque. As datas, parcelas e pagamentos serão mantidos.')
+                ->options(fn (): array => Payable::query()->linkableToPurchase($purchase)
+                    ->with('supplier')->latest('competence_date')->get()
+                    ->mapWithKeys(fn (Payable $bill): array => [$bill->id => sprintf(
+                        '#%s · %s · %s · %s · %s', $bill->id, $bill->competence_date->format('d/m/Y'),
+                        $bill->description.($bill->supplier ? ' · '.$bill->supplier->name : ''),
+                        StockDocumentItemPreview::money($bill->total_amount), $bill->status->label(),
+                    )])->all());
+        }
+
+        return $fields;
     }
 
     protected static function items(): Repeater

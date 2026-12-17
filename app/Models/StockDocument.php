@@ -213,4 +213,11 @@ class StockDocument extends Model
     {
         return $query->where('status', StockDocumentStatus::Posted);
     }
+
+    public function scopePurchasesWithoutPayable(Builder $query): Builder
+    {
+        return $query->ofType(StockDocumentType::Purchase)->posted()
+            ->where('total_amount', '>=', '0.005')
+            ->whereDoesntHave('payable');
+    }
 }

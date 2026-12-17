@@ -7,6 +7,7 @@ use App\Enums\CompanyPermission;
 use App\Enums\FinancialDashboardPeriod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
+use App\Filament\App\Widgets\PendingPurchasesWidget;
 use App\Services\Financial\BusinessResultAggregator;
 use App\Services\Financial\FinancialDashboardAggregator;
 use App\Support\CurrentCompanyAccess;
@@ -43,6 +44,11 @@ class BusinessResultPage extends Page
     protected static function requiredCompanyModule(): CompanyModule
     {
         return CompanyModule::Finance;
+    }
+
+    protected function getHeaderWidgets(): array
+    {
+        return [PendingPurchasesWidget::class];
     }
 
     protected static function requiredPermission(): CompanyPermission

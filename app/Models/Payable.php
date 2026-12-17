@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Enums\PayableOrigin;
 use App\Enums\PayableStatus;
+use App\Support\DecimalMoney;
 use Database\Factories\PayableFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,6 +60,17 @@ class Payable extends Model
             'total_amount' => 'decimal:2',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    public function scopeLinkableToPurchase(Builder $query, StockDocument $purchase): Builder
+    {
+        return $query->where('company_id', $purchase->company_id)
+            ->where('origin', PayableOrigin::Manual)
+            ->whereNull('stock_document_id')
+            ->whereIn('status', [PayableStatus::Open, PayableStatus::Partial, PayableStatus::Paid])
+            ->where('total_amount', DecimalMoney::round($purchase->total_amount))
+            ->when($purchase->supplier_id, fn (Builder $query, $id) => $query
+                ->where(fn (Builder $query) => $query->whereNull('supplier_id')->orWhere('supplier_id', $id)));
     }
 
     /**

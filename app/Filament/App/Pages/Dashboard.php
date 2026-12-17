@@ -5,6 +5,7 @@ namespace App\Filament\App\Pages;
 use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Filament\App\Resources\ServiceOrders\ServiceOrderResource;
+use App\Filament\App\Widgets\PendingPurchasesWidget;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\Company\CompanyPermissionService;
@@ -20,6 +21,11 @@ class Dashboard extends BaseDashboard
     protected static ?string $navigationLabel = 'Início';
 
     protected static ?string $title = 'Início';
+
+    protected function getHeaderWidgets(): array
+    {
+        return [PendingPurchasesWidget::class];
+    }
 
     protected static function requiredPermission(): CompanyPermission
     {

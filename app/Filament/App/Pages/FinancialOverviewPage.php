@@ -8,6 +8,7 @@ use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Pages\Concerns\HasFinancialPeriodFilters;
 use App\Filament\App\Widgets\FinancialOverviewStatsWidget;
+use App\Filament\App\Widgets\PendingPurchasesWidget;
 use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Pages\Dashboard as BaseDashboard;
@@ -38,6 +39,11 @@ class FinancialOverviewPage extends BaseDashboard
     protected static ?int $navigationSort = 0;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPresentationChartLine;
+
+    protected function getHeaderWidgets(): array
+    {
+        return [PendingPurchasesWidget::class];
+    }
 
     protected static function requiredPermission(): CompanyPermission
     {

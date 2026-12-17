@@ -8,6 +8,7 @@ use App\Enums\FinancialDashboardPeriod;
 use App\Filament\App\Concerns\RequiresCompanyModule;
 use App\Filament\App\Concerns\RequiresCompanyPermission;
 use App\Filament\App\Widgets\FinancialStatsWidget;
+use App\Filament\App\Widgets\PendingPurchasesWidget;
 use App\Support\CurrentCompanyAccess;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -42,6 +43,11 @@ class FinancialDashboard extends BaseDashboard
     protected static bool $shouldRegisterNavigation = false;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
+
+    protected function getHeaderWidgets(): array
+    {
+        return [PendingPurchasesWidget::class];
+    }
 
     protected static function requiredPermission(): CompanyPermission
     {
