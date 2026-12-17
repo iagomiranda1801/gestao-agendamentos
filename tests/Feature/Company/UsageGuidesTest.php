@@ -99,6 +99,22 @@ class UsageGuidesTest extends TestCase
         Livewire::withQueryParams(['guia' => 'nova-despesa'])->test(RegisterExpensePage::class)->assertForbidden();
     }
 
+    public function test_purchase_guide_finishes_on_direct_post_with_a_linked_bill(): void
+    {
+        $company = $this->store();
+        $product = Product::factory()->forCompany($company)->create();
+        Livewire::withQueryParams(['guia' => 'nova-compra'])->test(CreatePurchase::class)
+            ->assertSee('Salvar e lançar compra')
+            ->fillForm([
+                'items' => [['product_id' => $product->id, 'quantity' => '10', 'unit_cost' => '20']],
+                'payment' => ['mode' => 'deferred', 'due_date' => '2027-01-15'],
+            ])->call('saveAndPost')->assertHasNoErrors();
+
+        $this->assertTrue(StockDocument::sole()->isPosted());
+        $this->assertSame(Payable::sole()->stock_document_id, StockDocument::sole()->id);
+        $this->assertNotNull(UsageGuideProgress::sole()->completed_at);
+    }
+
     public function test_purchase_guide_continues_after_draft_and_only_completes_on_post(): void
     {
         $company = $this->store();

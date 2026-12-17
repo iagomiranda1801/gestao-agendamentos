@@ -4,12 +4,18 @@ namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\ManagerialDreSummary;
 use App\Enums\ExpenseCategoryType;
+use App\Enums\PayableOrigin;
 use App\Enums\PayableStatus;
+use App\Enums\PaymentStatus;
 use App\Models\Attendance;
 use App\Models\Company;
 use App\Models\ExpenseCategory;
 use App\Models\Payable;
+use App\Models\Payment;
+use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Support\CompanyDateTime;
+use App\Support\DecimalMoney;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -42,8 +48,23 @@ class ManagerialDreAggregator
             ])
             ->first();
 
+        // Agregações separadas evitam multiplicar a receita por itens ou pagamentos.
+        $sales = Sale::query()->directSalesBetween($company, $startUtc, $endUtc);
+        $saleIds = (clone $sales)->select('id');
+        $salesStats = $sales->toBase()->selectRaw('SUM(gross_amount) AS gross, SUM(discount_amount) AS discounts, SUM(final_amount) AS net')->first();
+        $items = SaleItem::query()->where('company_id', $company->id)->whereIn('sale_id', $saleIds)
+            ->toBase()->selectRaw('SUM(quantity * unit_cost_snapshot) AS cost')
+            ->selectRaw('SUM(CASE WHEN COALESCE(unit_cost_snapshot, 0) = 0 AND name_snapshot != ? THEN 1 ELSE 0 END) AS missing', ['Taxa de entrega'])
+            ->first();
+        $fees = Payment::query()->where('company_id', $company->id)->whereIn('sale_id', $saleIds)
+            ->where('status', PaymentStatus::Confirmed)->sum('fee_amount');
+        $salesRevenue = $this->formatAmount($salesStats->net);
+        $salesCost = DecimalMoney::round($this->formatCost($items->cost));
+
         $operationalExpenses = Payable::query()
             ->where('company_id', $company->getKey())
+            ->where('origin', '!=', PayableOrigin::StockPurchase)
+            ->whereNull('stock_document_id')
             ->whereIn('status', [
                 PayableStatus::Open->value,
                 PayableStatus::Partial->value,
@@ -58,10 +79,10 @@ class ManagerialDreAggregator
                 ->where('type', '!=', ExpenseCategoryType::StockPurchase->value))
             ->sum('total_amount');
 
-        $netRevenue = $this->formatAmount($attendanceStats?->net_revenue);
-        $materialCost = $this->formatAmount($attendanceStats?->material_cost);
+        $netRevenue = bcadd($this->formatAmount($attendanceStats?->net_revenue), $salesRevenue, 2);
+        $materialCost = bcadd($this->formatAmount($attendanceStats?->material_cost), $salesCost, 2);
         $commissions = $this->formatAmount($attendanceStats?->commissions);
-        $paymentFees = $this->formatAmount($attendanceStats?->payment_fees);
+        $paymentFees = bcadd($this->formatAmount($attendanceStats?->payment_fees), $this->formatAmount($fees), 2);
 
         $contributionMargin = bcsub(
             bcsub(
@@ -77,8 +98,8 @@ class ManagerialDreAggregator
         $operationalResult = bcsub($contributionMargin, $operationalExpensesFormatted, 2);
 
         return new ManagerialDreSummary(
-            grossRevenue: $this->formatAmount($attendanceStats?->gross_revenue),
-            discounts: $this->formatAmount($attendanceStats?->discounts),
+            grossRevenue: bcadd($this->formatAmount($attendanceStats?->gross_revenue), $this->formatAmount($salesStats->gross), 2),
+            discounts: bcadd($this->formatAmount($attendanceStats?->discounts), $this->formatAmount($salesStats->discounts), 2),
             netRevenue: $netRevenue,
             materialCost: $materialCost,
             commissions: $commissions,
@@ -89,7 +110,15 @@ class ManagerialDreAggregator
             materialReserve: $this->formatAmount($attendanceStats?->material_reserve),
             businessReserve: $this->formatAmount($attendanceStats?->business_reserve),
             ownerAllocation: $this->formatAmount($attendanceStats?->owner_allocation),
+            salesRevenue: $salesRevenue,
+            salesCost: $salesCost,
+            itemsWithoutCost: (int) $items->missing,
         );
+    }
+
+    private function formatCost(mixed $amount): string
+    {
+        return is_float($amount) ? number_format($amount, 10, '.', '') : (string) ($amount ?? 0);
     }
 
     protected function formatAmount(mixed $amount): string

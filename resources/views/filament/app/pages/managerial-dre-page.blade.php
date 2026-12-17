@@ -8,14 +8,14 @@
     <div class="space-y-6">
         <x-filament::section heading="Demonstrativo gerencial">
             <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">
-                Visão gerencial baseada em atendimentos concluídos e despesas por competência. Não substitui a DRE contábil oficial.
+                Inclui atendimentos concluídos, vendas e despesas por competência. O custo de estoque entra quando o produto é vendido.
             </p>
 
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                         <tr>
-                            <td class="px-3 py-2 font-medium">Receita bruta de serviços</td>
+                            <td class="px-3 py-2 font-medium">Receita bruta de vendas e atendimentos</td>
                             <td class="px-3 py-2 text-right">{{ $format($dre['grossRevenue']) }}</td>
                         </tr>
                         <tr>
@@ -27,7 +27,7 @@
                             <td class="px-3 py-2 text-right font-semibold">{{ $format($dre['netRevenue']) }}</td>
                         </tr>
                         <tr>
-                            <td class="px-3 py-2 pl-6 text-gray-600">(-) Custo dos materiais consumidos</td>
+                            <td class="px-3 py-2 pl-6 text-gray-600">(-) Custo dos itens vendidos e materiais consumidos</td>
                             <td class="px-3 py-2 text-right text-danger-600">{{ $format($dre['materialCost']) }}</td>
                         </tr>
                         <tr>

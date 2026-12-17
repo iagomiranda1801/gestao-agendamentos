@@ -58,27 +58,23 @@ class FinancialOverviewAggregator
             ->whereIn('status', [ReceivableStatus::Open, ReceivableStatus::Partial])
             ->sum('outstanding_amount');
 
-        $payablesOutstanding = PayableInstallment::query()
+        $openInstallments = PayableInstallment::query()
             ->where('company_id', $company->getKey())
+            ->whereHas('payable', fn ($query) => $query->where('company_id', $company->id)
+                ->whereIn('status', [PayableStatus::Open, PayableStatus::Partial]))
             ->whereIn('status', [PayableStatus::Open, PayableStatus::Partial])
-            ->where('outstanding_amount', '>', 0)
-            ->sum('outstanding_amount');
+            ->where('outstanding_amount', '>', 0);
 
-        $payablesOverdue = PayableInstallment::query()
-            ->where('company_id', $company->getKey())
-            ->whereIn('status', [PayableStatus::Open, PayableStatus::Partial])
+        $payablesOutstanding = (clone $openInstallments)->sum('outstanding_amount');
+        $payablesOverdue = (clone $openInstallments)
             ->whereDate('due_date', '<', CompanyDateTime::nowLocal($company)->toDateString())
-            ->where('outstanding_amount', '>', 0)
             ->sum('outstanding_amount');
 
-        $upcomingPayables = PayableInstallment::query()
-            ->where('company_id', $company->getKey())
-            ->whereIn('status', [PayableStatus::Open, PayableStatus::Partial])
+        $upcomingPayables = (clone $openInstallments)
             ->whereBetween('due_date', [
                 CompanyDateTime::nowLocal($company)->toDateString(),
                 CompanyDateTime::nowLocal($company)->addDays(7)->toDateString(),
             ])
-            ->where('outstanding_amount', '>', 0)
             ->sum('outstanding_amount');
 
         $monthStart = CompanyDateTime::nowLocal($company)->startOfMonth();
@@ -102,6 +98,7 @@ class FinancialOverviewAggregator
             managerialResult: $dre->operationalResult,
             monthlyExpenses: $this->formatAmount($monthlyExpenses),
             upcomingPayables: $this->formatAmount($upcomingPayables),
+            dre: $dre,
         );
     }
 

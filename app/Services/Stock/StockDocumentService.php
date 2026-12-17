@@ -10,7 +10,6 @@ use App\Models\StockDocument;
 use App\Models\StockDocumentItem;
 use App\Models\Supplier;
 use App\Models\User;
-use App\Services\Financial\PayableService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -96,7 +95,6 @@ class StockDocumentService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $payable = $locked->isPosted() ? $locked->payable()->lockForUpdate()->first() : null;
             Gate::forUser($user)->authorize('delete', $locked);
 
             if ($locked->isDraft()) {
@@ -110,10 +108,6 @@ class StockDocumentService
                 throw ValidationException::withMessages([
                     'reason' => 'Informe o motivo da exclusão com até 1000 caracteres.',
                 ]);
-            }
-
-            if ($payable !== null && ! $payable->isCancelled()) {
-                app(PayableService::class)->cancel($company, $payable, $user, $reason);
             }
 
             app(StockDocumentReversalService::class)->reverse($company, $locked, $user, $reason);

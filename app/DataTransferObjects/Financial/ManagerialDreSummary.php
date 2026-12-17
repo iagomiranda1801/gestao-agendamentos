@@ -17,5 +17,8 @@ readonly class ManagerialDreSummary
         public string $materialReserve,
         public string $businessReserve,
         public string $ownerAllocation,
+        public string $salesRevenue,
+        public string $salesCost,
+        public int $itemsWithoutCost,
     ) {}
 }

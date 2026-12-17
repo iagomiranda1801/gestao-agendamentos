@@ -5,14 +5,18 @@ namespace App\Filament\App\Resources\Purchases\Pages;
 use App\Enums\StockDocumentType;
 use App\Filament\App\Concerns\FillsFromOperationsAssistant;
 use App\Filament\App\Concerns\HasFormGuide;
+use App\Filament\App\Pages\RegisterExpensePage;
 use App\Filament\App\Resources\Pages\CreateRecord;
 use App\Filament\App\Resources\Purchases\PurchaseResource;
 use App\Filament\App\Support\UsageGuide;
 use App\Models\Company;
+use App\Services\Stock\PurchaseService;
 use App\Services\Stock\StockDocumentService;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 class CreatePurchase extends CreateRecord
 {
@@ -26,6 +30,58 @@ class CreatePurchase extends CreateRecord
     protected string $view = 'filament.app.pages.guided-form';
 
     public const GUIDE_STEP_COUNT = 8;
+
+    #[Locked]
+    public string $purchaseKey;
+
+    protected bool $posting = false;
+
+    public function mount(): void
+    {
+        $this->purchaseKey = (string) Str::uuid();
+        parent::mount();
+    }
+
+    public function canPostWithPayment(): bool
+    {
+        return RegisterExpensePage::canAccess();
+    }
+
+    public function saveAndPost(): void
+    {
+        abort_unless($this->canPostWithPayment(), 403);
+        $this->posting = true;
+        $this->create();
+    }
+
+    protected function getSubmitFormLivewireMethodName(): string
+    {
+        return $this->canPostWithPayment() ? 'saveAndPost' : 'create';
+    }
+
+    protected function getFormActions(): array
+    {
+        if (! $this->canPostWithPayment()) {
+            return parent::getFormActions();
+        }
+
+        return [
+            parent::getCreateFormAction()->label('Salvar e lançar compra')->extraAttributes(['id' => 'guide-submit']),
+            Action::make('saveDraft')->label('Salvar rascunho')->color('gray')->action('create'),
+            $this->getCancelFormAction(),
+        ];
+    }
+
+    protected function getCreatedNotificationTitle(): ?string
+    {
+        if (! $this->posting) {
+            return 'Rascunho salvo';
+        }
+
+        return $this->data['payment']['mode'] === 'paid'
+            ? 'Compra lançada, estoque atualizado e pagamento registrado'
+            : 'Compra lançada, estoque atualizado e conta a pagar gerada';
+    }
 
     protected function guideSteps(): array
     {
@@ -41,13 +97,22 @@ class CreatePurchase extends CreateRecord
                 'data.items.*.unit_cost' => 'required|numeric|min:0',
             ]],
             ['purchase-total', 'Confira o total estimado', 'Compare a soma dos subtotais com o documento do fornecedor. Em Detalhes opcionais você pode informar o número da nota.'],
-            ['guide-submit', 'Salve o rascunho', 'Clique em Salvar rascunho. O estoque só será atualizado depois que você confirmar o lançamento na próxima tela.'],
+            $this->canPostWithPayment()
+                ? ['guide-submit', 'Escolha o pagamento e salve', 'Marque como vai pagar e clique em Salvar e lançar compra para atualizar estoque e financeiro. Para conferir antes, escolha Salvar rascunho e continue na próxima tela.']
+                : ['guide-submit', 'Salve o rascunho', 'Clique em Salvar rascunho. O estoque só será atualizado depois que você confirmar o lançamento na próxima tela.'],
         ];
     }
 
     public function canCreateAnother(): bool
     {
         return $this->guideStep === null && parent::canCreateAnother();
+    }
+
+    protected function afterCreate(): void
+    {
+        if ($this->posting) {
+            $this->finishGuide();
+        }
     }
 
     protected function getRedirectUrl(): string
@@ -68,7 +133,12 @@ class CreatePurchase extends CreateRecord
         $company = Filament::getTenant();
 
         $items = $data['items'] ?? [];
-        unset($data['items']);
+        $payment = $data['payment'] ?? [];
+        unset($data['items'], $data['payment']);
+
+        if ($this->posting) {
+            return app(PurchaseService::class)->createAndPost($company, auth()->user(), $data, $items, $payment, $this->purchaseKey);
+        }
 
         return app(StockDocumentService::class)->createDraft(
             $company,

@@ -16,5 +16,6 @@ readonly class FinancialOverviewSummary
         public string $managerialResult,
         public string $monthlyExpenses,
         public string $upcomingPayables,
+        public ManagerialDreSummary $dre,
     ) {}
 }

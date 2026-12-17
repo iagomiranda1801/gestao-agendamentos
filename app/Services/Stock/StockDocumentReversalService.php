@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\StockDocument;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Financial\PayableService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +59,13 @@ class StockDocumentReversalService
                 throw ValidationException::withMessages([
                     'status' => 'Este documento já possui um estorno registrado.',
                 ]);
+            }
+
+            if ($lockedDocument->type === StockDocumentType::Purchase) {
+                $payable = $lockedDocument->payable()->lockForUpdate()->first();
+                if ($payable && ! $payable->isCancelled()) {
+                    app(PayableService::class)->cancel($company, $payable, $user, $reason);
+                }
             }
 
             $movements = StockMovement::query()

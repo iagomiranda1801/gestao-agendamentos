@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Resources\Concerns;
 
+use App\Enums\StockDocumentType;
 use App\Filament\App\Resources\Pages\EditRecord;
 use App\Models\Company;
 use App\Models\StockDocument;
@@ -116,6 +117,9 @@ trait EditsStockDocument
                 }),
             Action::make('reverse')
                 ->label('Estornar')
+                ->modalDescription(fn (): ?string => $this->getRecord()->type === StockDocumentType::Purchase
+                    ? 'O estoque será estornado e a conta em aberto será cancelada. Se houver pagamento, estorne-o antes.'
+                    : null)
                 ->icon('heroicon-o-arrow-uturn-left')
                 ->color('danger')
                 ->visible(fn (): bool => $this->getRecord()->isPosted())

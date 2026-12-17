@@ -2,17 +2,25 @@
 
 namespace App\Filament\App\Resources\Purchases\Schemas;
 
+use App\Enums\CompanyPermission;
+use App\Enums\PaymentMethod;
 use App\Filament\App\Resources\Concerns\InteractsWithStockProductSelect;
 use App\Filament\App\Resources\Concerns\StockDocumentItemPreview;
+use App\Filament\App\Resources\Purchases\Pages\CreatePurchase;
 use App\Models\Company;
+use App\Models\FinancialAccount;
 use App\Models\StockDocument;
 use App\Models\Supplier;
+use App\Support\CompanyDateTime;
+use App\Support\CurrentCompanyAccess;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -26,6 +34,7 @@ class PurchaseForm
     {
         $date = DateTimePicker::make('occurred_at')
             ->label('Data da compra')
+            ->timezone(fn (): string => CompanyDateTime::timezone(Filament::getTenant()))
             ->extraFieldWrapperAttributes(['id' => 'purchase-date'])
             ->required()
             ->default(now())
@@ -52,11 +61,48 @@ class PurchaseForm
                     ->weight(FontWeight::SemiBold)
                     ->extraAttributes(['role' => 'status', 'id' => 'purchase-total']),
             ]),
+            self::payment(),
             Section::make('Detalhes opcionais')
                 ->schema($details)->columns(2)->collapsible()
                 ->collapsed(fn (?StockDocument $record): bool => blank($record?->document_number)
                     && blank($record?->external_reference) && blank($record?->notes)),
         ]);
+    }
+
+    private static function payment(): Section
+    {
+        $paid = fn (Get $get): bool => $get('mode') === 'paid';
+        $split = fn (Get $get): bool => $get('mode') === 'installments';
+        $accounts = fn () => FinancialAccount::query()
+            ->where('company_id', Filament::getTenant()->getKey())->where('is_active', true);
+
+        return Section::make('Pagamento da compra')
+            ->visible(fn ($livewire): bool => $livewire instanceof CreatePurchase && $livewire->canPostWithPayment())
+            ->description('Ao lançar, os produtos entram no estoque e a despesa fica vinculada à compra. O rascunho guarda apenas os dados da compra.')
+            ->statePath('payment')
+            ->columns(3)
+            ->schema([
+                ToggleButtons::make('mode')->label('Como será o pagamento?')
+                    ->options(fn (): array => [
+                        ...(CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments) ? ['paid' => 'Já paguei'] : []),
+                        'deferred' => 'Vou pagar depois',
+                        'installments' => 'Parcelado',
+                    ])->inline()->live()->columnSpanFull(),
+                Select::make('method')->label('Forma de pagamento')->options(PaymentMethod::options())
+                    ->default(PaymentMethod::Pix->value)->native(false)->visible($paid),
+                Select::make('account_id')->label('Conta financeira')->native(false)->visible($paid)
+                    ->options(fn () => $accounts()->orderBy('name')->pluck('name', 'id'))
+                    ->default(fn () => CurrentCompanyAccess::allows(CompanyPermission::RegisterFinancialPayments)
+                        ? $accounts()->where('is_default_expense_account', true)->value('id') : null),
+                DatePicker::make('paid_at')->label('Data do pagamento')->visible($paid)
+                    ->default(fn () => CompanyDateTime::nowLocal(Filament::getTenant())->toDateString()),
+                DatePicker::make('due_date')
+                    ->label(fn (Get $get): string => $split($get) ? 'Primeiro vencimento' : 'Vencimento')
+                    ->visible(fn (Get $get): bool => in_array($get('mode'), ['deferred', 'installments'], true))
+                    ->default(fn () => CompanyDateTime::nowLocal(Filament::getTenant())->addDays(30)->toDateString()),
+                TextInput::make('count')->label('Número de parcelas')->integer()->default(2)->visible($split),
+                TextInput::make('interval')->label('Intervalo em dias')->integer()->default(30)->visible($split),
+            ]);
     }
 
     protected static function items(): Repeater

@@ -38,15 +38,15 @@ class FinancialStatsWidget extends StatsOverviewWidget
 
         return [
             Stat::make('Receita concluída', $this->formatMoney($summary->completedRevenue))
-                ->description('Atendimentos finalizados no período'),
+                ->description('Vendas e atendimentos do período'),
             Stat::make('Recebido', $this->formatMoney($summary->received))
                 ->description('Pagamentos registrados')
                 ->color('success'),
             Stat::make('Em aberto', $this->formatMoney($summary->outstanding))
                 ->description('Saldo pendente')
                 ->color('warning'),
-            Stat::make('Custo de materiais', $this->formatMoney($summary->materialCost))
-                ->description('Consumo real registrado'),
+            Stat::make('Custos diretos', $this->formatMoney($summary->materialCost))
+                ->description('Itens vendidos e materiais consumidos'),
             Stat::make('Comissões', $this->formatMoney($summary->commissions))
                 ->description('Total de comissões'),
             Stat::make('Reserva de materiais', $this->formatMoney($summary->materialReserve))
@@ -58,7 +58,7 @@ class FinancialStatsWidget extends StatsOverviewWidget
             Stat::make('Taxas de pagamento', $this->formatMoney($summary->paymentFees))
                 ->description('Taxas de meios de pagamento'),
             Stat::make('Resultado operacional', $this->formatMoney($summary->operationalResult))
-                ->description('Resultado após custos e taxas')
+                ->description('Após custos, taxas e despesas operacionais')
                 ->color('primary'),
         ];
     }

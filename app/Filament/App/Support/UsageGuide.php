@@ -59,7 +59,7 @@ enum UsageGuide: string
         return match ($this) {
             self::Client => 'Cadastre os dados de contato e confira os aceites de WhatsApp.',
             self::Sale => 'Adicione produtos, confira o carrinho e finalize a venda no ponto de venda.',
-            self::Purchase => 'Salve o rascunho, dê entrada no estoque e veja quando gerar uma conta a pagar.',
+            self::Purchase => 'Veja como lançar a compra no estoque e no financeiro ou salvar um rascunho para conferir depois.',
             self::ExpenseCategory => 'Organize gastos por tipo e entenda como eles afetam o resultado gerencial.',
             self::Expense => 'Aprenda a lançar uma despesa paga ou deixar uma conta a pagar.',
             self::Appointment => 'Escolha o profissional, o serviço e o horário na agenda.',

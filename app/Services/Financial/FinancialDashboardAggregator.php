@@ -4,7 +4,7 @@ namespace App\Services\Financial;
 
 use App\DataTransferObjects\Financial\FinancialDashboardSummary;
 use App\Enums\FinancialDashboardPeriod;
-use App\Models\Attendance;
+use App\Enums\ReceivableStatus;
 use App\Models\Company;
 use App\Models\Receivable;
 use App\Support\CompanyDateTime;
@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 class FinancialDashboardAggregator
 {
+    public function __construct(private ManagerialDreAggregator $dre) {}
+
     /**
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
@@ -53,44 +55,30 @@ class FinancialDashboardAggregator
         $startUtc = CompanyDateTime::localToUtc($company, $startLocal);
         $endUtc = CompanyDateTime::localToUtc($company, $endLocal);
 
-        $attendanceStats = Attendance::query()
-            ->where('company_id', $company->getKey())
-            ->whereNotNull('completed_at')
-            ->whereBetween('completed_at', [$startUtc, $endUtc])
-            ->select([
-                DB::raw('COALESCE(SUM(final_amount), 0) as completed_revenue'),
-                DB::raw('COALESCE(SUM(actual_material_cost), 0) as material_cost'),
-                DB::raw('COALESCE(SUM(commission_amount), 0) as commissions'),
-                DB::raw('COALESCE(SUM(materials_reserve_amount), 0) as material_reserve'),
-                DB::raw('COALESCE(SUM(business_reserve_amount), 0) as business_reserve'),
-                DB::raw('COALESCE(SUM(owner_allocation_amount), 0) as owner_allocation'),
-                DB::raw('COALESCE(SUM(payment_fee_amount), 0) as payment_fees'),
-                DB::raw('COALESCE(SUM(operational_result), 0) as operational_result'),
-            ])
-            ->first();
-
+        $result = $this->dre->aggregate($company, $startLocal, $endLocal);
         $receivableStats = Receivable::query()
             ->where('company_id', $company->getKey())
-            ->whereHas('attendance', fn ($query) => $query
-                ->whereNotNull('completed_at')
-                ->whereBetween('completed_at', [$startUtc, $endUtc]))
+            ->where('status', '!=', ReceivableStatus::Cancelled)
+            ->where(fn ($query) => $query
+                ->whereHas('attendance', fn ($attendance) => $attendance
+                    ->where('company_id', $company->id)->whereBetween('completed_at', [$startUtc, $endUtc]))
+                ->orWhereHas('sale', fn ($sales) => $sales->directSalesBetween($company, $startUtc, $endUtc)))
             ->select([
                 DB::raw('COALESCE(SUM(paid_amount), 0) as received'),
                 DB::raw('COALESCE(SUM(outstanding_amount), 0) as outstanding'),
-            ])
-            ->first();
+            ])->first();
 
         return new FinancialDashboardSummary(
-            completedRevenue: $this->formatAmount($attendanceStats?->completed_revenue),
+            completedRevenue: $result->netRevenue,
             received: $this->formatAmount($receivableStats?->received),
             outstanding: $this->formatAmount($receivableStats?->outstanding),
-            materialCost: $this->formatAmount($attendanceStats?->material_cost),
-            commissions: $this->formatAmount($attendanceStats?->commissions),
-            materialReserve: $this->formatAmount($attendanceStats?->material_reserve),
-            businessReserve: $this->formatAmount($attendanceStats?->business_reserve),
-            ownerAllocation: $this->formatAmount($attendanceStats?->owner_allocation),
-            paymentFees: $this->formatAmount($attendanceStats?->payment_fees),
-            operationalResult: $this->formatAmount($attendanceStats?->operational_result),
+            materialCost: $result->materialCost,
+            commissions: $result->commissions,
+            materialReserve: $result->materialReserve,
+            businessReserve: $result->businessReserve,
+            ownerAllocation: $result->ownerAllocation,
+            paymentFees: $result->paymentFees,
+            operationalResult: $result->operationalResult,
         );
     }
 

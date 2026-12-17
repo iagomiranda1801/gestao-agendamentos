@@ -20,6 +20,7 @@ use App\Models\StockDocument;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Company\CompanyPermissionService;
+use App\Support\DecimalMoney;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -340,7 +341,7 @@ class PayableService
                 ]);
             }
 
-            $totalAmount = bcadd((string) $lockedDocument->total_amount, '0', 2);
+            $totalAmount = DecimalMoney::round((string) $lockedDocument->total_amount);
 
             if (bccomp($totalAmount, '0', 2) <= 0) {
                 throw ValidationException::withMessages([

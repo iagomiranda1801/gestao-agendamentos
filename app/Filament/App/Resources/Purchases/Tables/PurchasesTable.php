@@ -2,9 +2,12 @@
 
 namespace App\Filament\App\Resources\Purchases\Tables;
 
+use App\Enums\PayableStatus;
 use App\Enums\StockDocumentStatus;
+use App\Filament\App\Resources\Payables\PayableResource;
 use App\Models\StockDocument;
 use App\Services\Stock\StockDocumentService;
+use App\Support\CompanyDateTime;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -23,6 +26,7 @@ class PurchasesTable
             ->columns([
                 TextColumn::make('occurred_at')
                     ->label('Data')
+                    ->timezone(fn (): string => CompanyDateTime::timezone(Filament::getTenant()))
                     ->dateTime('d/m/Y H:i')
                     ->sortable(),
                 TextColumn::make('supplier.name')
@@ -47,6 +51,17 @@ class PurchasesTable
                         StockDocumentStatus::Reversed => 'danger',
                     })
                     ->sortable(),
+                TextColumn::make('payable.status')
+                    ->visible(fn (): bool => PayableResource::canViewAny())
+                    ->label('Pagamento')
+                    ->placeholder('Sem conta')
+                    ->badge()
+                    ->formatStateUsing(fn (PayableStatus $state): string => $state->label())
+                    ->color(fn (PayableStatus $state): string => match ($state) {
+                        PayableStatus::Paid => 'success',
+                        PayableStatus::Partial, PayableStatus::Open => 'warning',
+                        default => 'gray',
+                    }),
                 TextColumn::make('total_amount')
                     ->label('Valor total')
                     ->money('BRL', locale: 'pt_BR', decimalPlaces: 2)

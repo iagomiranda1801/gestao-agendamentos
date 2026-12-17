@@ -6,6 +6,7 @@ use App\Enums\SaleOrigin;
 use App\Enums\SaleStatus;
 use Database\Factories\SaleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -36,6 +37,15 @@ class Sale extends Model
     use HasFactory;
 
     protected $guarded = ['company_id'];
+
+    /** Vendas diretas. O fechamento de atendimento já entra pelo próprio atendimento. */
+    public function scopeDirectSalesBetween(Builder $query, Company $company, \DateTimeInterface $start, \DateTimeInterface $end): Builder
+    {
+        return $query->where('company_id', $company->id)
+            ->whereIn('status', [SaleStatus::Completed, SaleStatus::Partial, SaleStatus::Paid])
+            ->where('origin', '!=', SaleOrigin::AttendanceCheckout)
+            ->whereBetween('sold_at', [$start, $end]);
+    }
 
     /**
      * @return array<string, string>
