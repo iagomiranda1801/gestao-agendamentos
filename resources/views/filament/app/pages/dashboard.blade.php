@@ -1,5 +1,7 @@
 @php
+    use App\Enums\PlatformInvoiceStatus;
     use App\Filament\App\Resources\Appointments\AppointmentResource;
+    use App\Support\Branding;
     use App\Support\CompanyDateTime;
 
     $company = $dashboard['company'] ?? null;
@@ -38,6 +40,36 @@
             display: flex;
             flex-direction: column;
             gap: 0.25rem;
+        }
+
+        .agendaqui-dashboard__welcome,
+        .agendaqui-dashboard-invoice {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+
+        .agendaqui-dashboard-invoice {
+            padding: 1rem;
+            border-width: 1px;
+            border-style: solid;
+            border-radius: 0.75rem;
+            font-size: 0.875rem;
+            overflow-wrap: anywhere;
+        }
+
+        .agendaqui-dashboard-invoice__amount {
+            margin-right: 0.5rem;
+            font-size: 1.25rem;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 560px) {
+            .agendaqui-dashboard-invoice > a {
+                width: 100%;
+            }
         }
 
         .agendaqui-dashboard__date {
@@ -344,11 +376,40 @@
 @endonce
 
 <div class="agendaqui-dashboard">
-    <div class="agendaqui-dashboard__header">
-        <p class="agendaqui-dashboard__date">Hoje, {{ $dashboard['dateLabel'] ?? now()->format('d/m/Y') }}</p>
-        <h2 class="agendaqui-dashboard__title">Olá, {{ $userName }}.</h2>
-        <p class="agendaqui-dashboard__subtitle">Aqui está o resumo da operação de hoje.</p>
+    <div class="agendaqui-dashboard__welcome">
+        <div class="agendaqui-dashboard__header">
+            <p class="agendaqui-dashboard__date">Hoje, {{ $dashboard['dateLabel'] ?? now()->format('d/m/Y') }}</p>
+            <h2 class="agendaqui-dashboard__title">Olá, {{ $userName }}.</h2>
+            <p class="agendaqui-dashboard__subtitle">Aqui está o resumo da operação de hoje.</p>
+        </div>
+        @if ($subscriptionUrl)
+            <x-filament::link :href="$subscriptionUrl.'#faturas'" icon="heroicon-o-document-text">
+                Minhas faturas
+            </x-filament::link>
+        @endif
     </div>
+
+    @if ($invoice)
+        <section class="agendaqui-dashboard-invoice {{ $tone($invoice->status->color()) }}" aria-label="Fatura da assinatura">
+            <div>
+                <p>
+                    <strong>Assinatura {{ Branding::name() }}</strong>
+                    · Fatura {{ $invoice->number }}
+                    <span class="agendaqui-dashboard-chip">{{ $invoice->status->label() }}</span>
+                </p>
+                <p>
+                    <strong class="agendaqui-dashboard-invoice__amount">{{ $invoiceAmount }}</strong>
+                    {{ $invoice->status === PlatformInvoiceStatus::Overdue ? 'Venceu em' : 'Vence em' }}
+                    {{ CompanyDateTime::formatLocal($company, $invoice->due_at, 'd/m/Y') }}
+                </p>
+            </div>
+            <x-filament::button tag="a" :href="$subscriptionUrl.'#pagamento'" icon="heroicon-o-credit-card">
+                Ver fatura
+            </x-filament::button>
+        </section>
+    @else
+        @include('filament.hooks.trial-banner')
+    @endif
 
     @if (! empty($personalTrainerSetup['steps']))
         <section class="agendaqui-dashboard-panel" aria-label="Configuração do personal trainer">

@@ -93,7 +93,9 @@ class AppPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('pwa.head', ['surface' => 'panel'])->render())
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): string => view('filament.hooks.notification-fallback')->render())
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn (): string => view('filament.hooks.app-login-signup-link')->render())
-            ->renderHook(PanelsRenderHook::BODY_START, fn (): string => view('filament.hooks.trial-banner')->render())
+            ->renderHook(PanelsRenderHook::BODY_START, fn (): string => request()->routeIs('filament.*.pages.dashboard', 'filament.*.pages.assinatura')
+                ? ''
+                : view('filament.hooks.trial-banner')->render())
             ->navigationGroups($this->workspaceNavigationGroups())
             ->collapsibleNavigationGroups()
             ->databaseNotifications()

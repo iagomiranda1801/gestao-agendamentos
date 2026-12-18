@@ -1,4 +1,5 @@
 @php
+    use App\Filament\App\Pages\SubscriptionExpiredPage;
     use App\Models\Company;
     use App\Services\Company\CompanyModuleService;
     use App\Services\Company\CompanySubscriptionService;
@@ -25,7 +26,7 @@
             Sua assinatura vence hoje. Entre em contato com a Agendaqui para renovar via PIX.
         @else
             Sua assinatura vence em {{ $billingDays }} {{ $billingDays === 1 ? 'dia' : 'dias' }}
-            @if ($tenant->quoted_price_cents)
+            @if ($tenant->quoted_price_cents && SubscriptionExpiredPage::canViewInvoices())
                 ({{ $subscriptions->formatReais($tenant->quoted_price_cents) }})
             @endif
             . Entre em contato para renovar via PIX.

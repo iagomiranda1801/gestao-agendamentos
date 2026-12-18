@@ -9,6 +9,7 @@ use App\Filament\App\Widgets\PendingPurchasesWidget;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\Company\CompanyPermissionService;
+use App\Services\Company\CompanySubscriptionService;
 use App\Services\Company\PersonalTrainerSetupService;
 use App\Services\Dashboard\OperationalDashboardAggregator;
 use Filament\Facades\Filament;
@@ -55,6 +56,9 @@ class Dashboard extends BaseDashboard
     {
         /** @var Company|null $company */
         $company = Filament::getTenant();
+        $canViewInvoices = SubscriptionExpiredPage::canViewInvoices();
+        $subscriptions = app(CompanySubscriptionService::class);
+        $invoice = $canViewInvoices ? $subscriptions->outstandingInvoice($company) : null;
 
         return $schema
             ->components([
@@ -64,6 +68,9 @@ class Dashboard extends BaseDashboard
                             ? app(OperationalDashboardAggregator::class)->aggregate($company)
                             : [],
                         'userName' => auth()->user()?->name ?? 'Usuário',
+                        'subscriptionUrl' => $canViewInvoices ? SubscriptionExpiredPage::getUrl(['tenant' => $company]) : null,
+                        'invoice' => $invoice,
+                        'invoiceAmount' => $invoice ? $subscriptions->formatReais($invoice->amount_cents) : null,
                         'serviceOrderSummary' => $company?->isTechnicalAssistance()
                             && ServiceOrderResource::canViewAny()
                                 ? $company->serviceOrders()->with('client')->whereNotIn('status', ['delivered', 'returned', 'reversed'])->latest('id')->limit(5)->get()

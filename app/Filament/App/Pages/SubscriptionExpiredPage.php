@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Company\CompanyModuleService;
 use App\Services\Company\CompanySubscriptionService;
 use App\Support\CompanyDateTime;
+use App\Support\LaunchPlans;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -41,18 +42,15 @@ class SubscriptionExpiredPage extends Page
             return false;
         }
 
-        if ($user->is_super_admin) {
-            return true;
-        }
-
-        if ($user->hasActiveRoleInCompany($tenant, CompanyRole::CompanyAdmin, CompanyRole::Manager)) {
-            return true;
-        }
-
-        return ! app(CompanyModuleService::class)->isAccessAllowed($tenant);
+        return static::canViewInvoices() || ! app(CompanyModuleService::class)->isAccessAllowed($tenant);
     }
 
     public static function shouldRegisterNavigation(): bool
+    {
+        return static::canViewInvoices();
+    }
+
+    public static function canViewInvoices(): bool
     {
         $tenant = Filament::getTenant();
         $user = auth()->user();
@@ -87,7 +85,6 @@ class SubscriptionExpiredPage extends Page
     public function getViewData(): array
     {
         $tenant = Filament::getTenant();
-        $user = auth()->user();
         $subscriptions = app(CompanySubscriptionService::class);
         $modules = app(CompanyModuleService::class);
 
@@ -95,8 +92,7 @@ class SubscriptionExpiredPage extends Page
             return [];
         }
 
-        $canSeeInvoices = $user instanceof User
-            && ($user->is_super_admin || $user->hasActiveRoleInCompany($tenant, CompanyRole::CompanyAdmin, CompanyRole::Manager));
+        $canSeeInvoices = static::canViewInvoices();
 
         $outstanding = $canSeeInvoices ? $subscriptions->outstandingInvoice($tenant) : null;
         $invoices = $canSeeInvoices
@@ -121,7 +117,7 @@ class SubscriptionExpiredPage extends Page
                 ->all(),
             'intervalLabel' => $tenant->billing_interval?->label(),
             'quotedPrice' => $subscriptions->formatReais($tenant->quoted_price_cents
-                ?? (\App\Support\LaunchPlans::isLaunchPlan($tenant->subscription_plan) ? $subscriptions->quoteForCompany($tenant) : null)),
+                ?? (LaunchPlans::isLaunchPlan($tenant->subscription_plan) ? $subscriptions->quoteForCompany($tenant) : null)),
             'periodEnd' => $tenant->current_period_end?->timezone($timezone)->format('d/m/Y'),
             'timezone' => $timezone,
             'outstanding' => $outstanding,
@@ -152,16 +148,16 @@ class SubscriptionExpiredPage extends Page
             return ['danger', 'Assinatura pendente', 'Pague a fatura para renovar'];
         }
 
+        if ($outstanding !== null) {
+            return [$outstanding->status->color(), 'Fatura '.mb_strtolower($outstanding->status->label()), 'Pague a fatura para renovar'];
+        }
+
         if ($company->subscription_status === SubscriptionStatus::Trial) {
             return ['warning', 'Período de teste', 'Aproveite o teste. Depois, a fatura aparece aqui.'];
         }
 
         if ($company->current_period_end === null) {
             return ['gray', 'Sem vencimento', 'Sem ciclo definido ainda'];
-        }
-
-        if ($outstanding !== null) {
-            return ['warning', 'Fatura em aberto', 'Pague a fatura para renovar'];
         }
 
         $warningDays = max(1, (int) config('subscriptions.renewal_warning_days', 7));

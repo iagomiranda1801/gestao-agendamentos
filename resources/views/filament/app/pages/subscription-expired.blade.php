@@ -7,6 +7,10 @@
 
 @once
     <style>
+        #pagamento, #faturas {
+            scroll-margin-top: 6rem;
+        }
+
         .agendaqui-billing {
             display: flex;
             flex-direction: column;
@@ -371,6 +375,7 @@
 
     @if ($canSeeInvoices)
         <section
+            id="pagamento"
             class="agendaqui-billing-pix {{ $outstanding ? 'agendaqui-billing-pix--due' : '' }}"
             x-data="{ copied: false }"
         >
@@ -383,9 +388,9 @@
                 </p>
                 <p class="agendaqui-billing-pix__amount">{{ $formatReais($outstanding->amount_cents) }}</p>
                 <p class="agendaqui-billing-pix__due">
-                    Pague até
+                    {{ $outstanding->status === \App\Enums\PlatformInvoiceStatus::Overdue ? 'Venceu em' : 'Pague até' }}
                     <strong>{{ $outstanding->due_at?->timezone($timezone)->format('d/m/Y') }}</strong>
-                    via PIX.
+                    · Pagamento via Pix
                 </p>
             @else
                 <p class="agendaqui-billing-section__title">Pagamento via PIX</p>
@@ -405,7 +410,7 @@
     @endif
 
     @if ($canSeeInvoices)
-        <section>
+        <section id="faturas">
             <h3 class="agendaqui-billing-section__title">Faturas</h3>
 
             @if ($invoices->isEmpty())
